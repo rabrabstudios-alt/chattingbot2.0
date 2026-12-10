@@ -1,0 +1,272 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account and profile settings stored strictly per authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "handle": { "type": "string" },
+        "email": { "type": "string" },
+        "bio": { "type": "string" },
+        "status": { "type": "string", "enum": ["Online", "Focus", "Away"] },
+        "avatarColorHex": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "discoverable": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "handle", "email", "bio", "status", "avatarColorHex", "discoverable", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "PublicUserProfile": {
+      "title": "PublicUserProfile",
+      "description": "Publicly discoverable directory profile with no PII (no email or phone).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "handle": { "type": "string" },
+        "bio": { "type": "string" },
+        "status": { "type": "string", "enum": ["Online", "Focus", "Away"] },
+        "avatarColorHex": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "discoverable": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "handle", "bio", "status", "avatarColorHex", "discoverable", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "A real-time chat channel or direct message conversation.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "roomType": { "type": "string", "enum": ["channel", "direct"] },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "wsEndpoint": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageSenderName": { "type": "string" },
+        "pinnedMessageId": { "type": "string" },
+        "pinnedMessagePreview": { "type": "string" },
+        "pinnedByName": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["title", "description", "roomType", "visibility", "ownerId", "memberUids", "lastMessageText", "lastMessageSenderName", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A chat message inside a room with denormalized membership metadata.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderHandle": { "type": "string" },
+        "senderAvatarColor": { "type": "string" },
+        "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["text", "image", "audio", "video", "poll"] },
+        "imageBase64": { "type": "string" },
+        "audioBase64": { "type": "string" },
+        "audioDurationMs": { "type": "integer" },
+        "videoBase64": { "type": "string" },
+        "videoThumbBase64": { "type": "string" },
+        "videoDurationMs": { "type": "integer" },
+        "pollQuestion": { "type": "string" },
+        "pollOptions": { "type": "array" },
+        "pollVotes": { "type": "object" },
+        "replyToId": { "type": "string" },
+        "replyToSenderName": { "type": "string" },
+        "replyToPreview": { "type": "string" },
+        "reactions": { "type": "object" },
+        "transport": { "type": "string", "enum": ["cloud", "websocket"] },
+        "edited": { "type": "boolean" },
+        "roomVisibility": { "type": "string", "enum": ["public", "private"] },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["roomId", "senderId", "senderName", "senderHandle", "senderAvatarColor", "text", "messageType", "transport", "edited", "roomVisibility", "memberUids", "createdAt", "updatedAt"]
+    },
+    "TypingStatus": {
+      "title": "TypingStatus",
+      "description": "Live per-user typing indicator inside a chat room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "typing": { "type": "boolean" },
+        "roomVisibility": { "type": "string", "enum": ["public", "private"] },
+        "memberUids": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "typing", "roomVisibility", "memberUids", "updatedAt"]
+    },
+    "ContactPerson": {
+      "title": "ContactPerson",
+      "description": "Private contact person saved by a user for quick SMS messaging and phone calling.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "note": { "type": "string" },
+        "avatarColorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["ownerId", "name", "phoneNumber", "note", "avatarColorHex", "createdAt", "updatedAt"]
+    },
+    "StatusStory": {
+      "title": "StatusStory",
+      "description": "Ephemeral 24h text, photo, or video status story shared with all signed-in users.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "authorAvatarColor": { "type": "string" },
+        "authorPhotoUrl": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["text", "image", "video"] },
+        "caption": { "type": "string" },
+        "backgroundHex": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "videoBase64": { "type": "string" },
+        "videoThumbBase64": { "type": "string" },
+        "videoDurationMs": { "type": "integer" },
+        "viewerIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Expiration timestamp" }
+      },
+      "required": ["authorId", "authorName", "authorHandle", "authorAvatarColor", "mediaType", "caption", "backgroundHex", "viewerIds", "createdAt", "expiresAt"]
+    },
+    "ReelItem": {
+      "title": "ReelItem",
+      "description": "Short-form video reel uploaded by a user or cross-posted from Instagram.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "authorAvatarColor": { "type": "string" },
+        "authorPhotoUrl": { "type": "string" },
+        "caption": { "type": "string" },
+        "audioLabel": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["upload", "instagram"] },
+        "videoBase64": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "thumbnailBase64": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "likedBy": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["authorId", "authorName", "authorHandle", "authorAvatarColor", "caption", "audioLabel", "sourceType", "durationMs", "likedBy", "createdAt", "updatedAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "Real-time voice or video call signaling session between two signed-in users.",
+      "type": "object",
+      "properties": {
+        "callerId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "callerHandle": { "type": "string" },
+        "callerAvatarColor": { "type": "string" },
+        "calleeId": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "calleeHandle": { "type": "string" },
+        "calleeAvatarColor": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "callType": { "type": "string", "enum": ["audio", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "active", "declined", "ended"] },
+        "callerVideoEnabled": { "type": "boolean" },
+        "calleeVideoEnabled": { "type": "boolean" },
+        "callerMuted": { "type": "boolean" },
+        "calleeMuted": { "type": "boolean" },
+        "roomId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["callerId", "callerName", "callerHandle", "callerAvatarColor", "calleeId", "calleeName", "calleeHandle", "calleeAvatarColor", "participantUids", "callType", "status", "callerVideoEnabled", "calleeVideoEnabled", "callerMuted", "calleeMuted", "createdAt", "updatedAt"]
+    },
+    "CallAudioPacket": {
+      "title": "CallAudioPacket",
+      "description": "Compressed real-time PCM voice packet sent by a call participant.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "seq": { "type": "integer" },
+        "audioBase64": { "type": "string" },
+        "sampleRate": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["senderId", "participantUids", "seq", "audioBase64", "sampleRate", "createdAt"]
+    },
+    "CallVideoFrame": {
+      "title": "CallVideoFrame",
+      "description": "Latest compressed JPEG camera frame for a video call participant.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "frameBase64": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["senderId", "participantUids", "frameBase64", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents isolated by userId."
+    },
+    "/user_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUserProfile" },
+      "description": "Public directory profiles without PII for user discovery."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Real-time chat channels and direct message rooms."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages belonging to a chat room."
+    },
+    "/rooms/{roomId}/typing/{userId}": {
+      "schema": { "$ref": "#/entities/TypingStatus" },
+      "description": "Real-time typing indicators for room participants."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/ContactPerson" },
+      "description": "Private contact directory saved per user for calls and messages."
+    },
+    "/statuses/{statusId}": {
+      "schema": { "$ref": "#/entities/StatusStory" },
+      "description": "Real-time status stories shared with signed-in users."
+    },
+    "/reels/{reelId}": {
+      "schema": { "$ref": "#/entities/ReelItem" },
+      "description": "Real-time video reels feed shared across users."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "Real-time audio and video call signaling documents."
+    },
+    "/calls/{callId}/audioPackets/{packetId}": {
+      "schema": { "$ref": "#/entities/CallAudioPacket" },
+      "description": "Real-time two-way call voice audio packets."
+    },
+    "/calls/{callId}/videoFrames/{userId}": {
+      "schema": { "$ref": "#/entities/CallVideoFrame" },
+      "description": "Live remote camera video frame per participant."
+    }
+  }
+}
