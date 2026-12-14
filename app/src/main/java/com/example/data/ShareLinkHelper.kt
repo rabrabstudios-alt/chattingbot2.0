@@ -64,7 +64,7 @@ object ShareLinkHelper {
         phoneNumber: String? = null,
     ): String {
         val link = buildProfileLink(profile.userId, profile.handle, profile.displayName, phoneNumber)
-        return "Connect with me on Chatbot (@${profile.handle}) to chat, call, or message:\n$link"
+        return "Connect with me on Chatting Bot (@${profile.handle}) to chat, call, or message:\n$link"
     }
 
     fun buildContactShareLink(contact: ContactPerson): String {
@@ -75,7 +75,7 @@ object ShareLinkHelper {
 
     fun buildContactShareMessage(contact: ContactPerson): String {
         val link = buildContactShareLink(contact)
-        return "Reach ${contact.name} (${contact.phoneNumber}) on Chatbot:\n$link"
+        return "Reach ${contact.name} (${contact.phoneNumber}) on Chatting Bot:\n$link"
     }
 
     fun buildRoomLink(roomId: String, title: String): String {
@@ -86,7 +86,7 @@ object ShareLinkHelper {
 
     fun buildRoomShareMessage(room: ChatRoom): String {
         val link = buildRoomLink(room.id, room.title)
-        return "Join \"${room.title}\" on Chatbot:\n$link"
+        return "Join \"${room.title}\" on Chatting Bot:\n$link"
     }
 
     fun buildContactInviteMessage(
@@ -96,7 +96,7 @@ object ShareLinkHelper {
     ): String {
         val greeting = contactName.trim().take(40).ifBlank { "there" }
         val link = buildProfileLink(myProfile.userId, myProfile.handle, myProfile.displayName, phoneNumber)
-        return "Hey $greeting, let's connect on Chatbot! Open this link to chat, call, or message:\n$link"
+        return "Hey $greeting, let's connect on Chatting Bot! Open this link to chat, call, or message:\n$link"
     }
 
     fun parseSharedLink(rawInput: String): SharedLinkTarget? {

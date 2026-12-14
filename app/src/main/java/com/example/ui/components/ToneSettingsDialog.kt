@@ -24,10 +24,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RingVolume
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -44,12 +49,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
 import com.example.R
+import com.example.data.ChatWallpaperStyle
 import com.example.data.TonePreferences
 import com.example.data.TonePreset
 
@@ -65,6 +73,10 @@ fun ToneSettingsDialog(
     onPreviewMessageTone: () -> Unit,
     onToggleVibrateOnCall: (Boolean) -> Unit,
     onToggleVibrateOnMessage: (Boolean) -> Unit,
+    onToggleNotifyMessages: (Boolean) -> Unit = {},
+    onToggleNotifyGroups: (Boolean) -> Unit = {},
+    onToggleShowPreview: (Boolean) -> Unit = {},
+    onSelectDefaultWallpaper: (String) -> Unit = {},
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -316,6 +328,111 @@ fun ToneSettingsDialog(
                                 onCheckedChange = onToggleVibrateOnMessage,
                                 modifier = Modifier.testTag("vibrate_message_switch"),
                             )
+                        }
+                    }
+                }
+
+                // Notification Preferences Card
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Notifications", style = MaterialTheme.typography.titleSmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Direct message alerts", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = preferences.notifyMessages,
+                                onCheckedChange = onToggleNotifyMessages,
+                                modifier = Modifier.testTag("notify_messages_switch"),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Group message alerts", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = preferences.notifyGroups,
+                                onCheckedChange = onToggleNotifyGroups,
+                                modifier = Modifier.testTag("notify_groups_switch"),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Show message preview", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = preferences.showNotificationPreview,
+                                onCheckedChange = onToggleShowPreview,
+                                modifier = Modifier.testTag("notify_preview_switch"),
+                            )
+                        }
+                    }
+                }
+
+                // Default Chat Wallpaper Picker
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val activeStyle = ChatWallpaperStyle.fromId(preferences.defaultWallpaperId)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Wallpaper,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text("Default Chat Wallpaper: ${activeStyle.label}", style = MaterialTheme.typography.titleSmall)
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ChatWallpaperStyle.entries.forEach { style ->
+                                val isSelected = style == activeStyle
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(parseHexColor(style.swatchHex))
+                                        .border(
+                                            width = if (isSelected) 3.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = CircleShape,
+                                        )
+                                        .clickable { onSelectDefaultWallpaper(style.id) }
+                                        .testTag("default_wallpaper_${style.id}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = style.label,
+                                            tint = if (style == ChatWallpaperStyle.DEEP_SLATE) Color.White else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

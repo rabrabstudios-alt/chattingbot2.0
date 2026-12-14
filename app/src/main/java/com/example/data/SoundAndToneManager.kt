@@ -48,6 +48,10 @@ data class TonePreferences(
     val messageToneTitle: String = "Device Default",
     val vibrateOnCall: Boolean = true,
     val vibrateOnMessage: Boolean = false,
+    val notifyMessages: Boolean = true,
+    val notifyGroups: Boolean = true,
+    val showNotificationPreview: Boolean = true,
+    val defaultWallpaperId: String = ChatWallpaperStyle.WHATSAPP_DOODLE.id,
 )
 
 class SoundAndToneManager(context: Context) {
@@ -64,6 +68,8 @@ class SoundAndToneManager(context: Context) {
     private var previewJob: Job? = null
     private var activeMediaPlayer: MediaPlayer? = null
     private var activeRingtone: Ringtone? = null
+    @Volatile
+    private var activeSynthTrack: AudioTrack? = null
     private var lastMessageToneAtMs: Long = 0L
 
     private fun loadPreferences(): TonePreferences {
@@ -88,6 +94,12 @@ class SoundAndToneManager(context: Context) {
             messageToneTitle = msgTitle,
             vibrateOnCall = prefs.getBoolean(KEY_VIBRATE_CALL, true),
             vibrateOnMessage = prefs.getBoolean(KEY_VIBRATE_MSG, false),
+            notifyMessages = prefs.getBoolean(KEY_NOTIFY_MESSAGES, true),
+            notifyGroups = prefs.getBoolean(KEY_NOTIFY_GROUPS, true),
+            showNotificationPreview = prefs.getBoolean(KEY_SHOW_PREVIEW, true),
+            defaultWallpaperId = ChatWallpaperStyle.fromId(
+                prefs.getString(KEY_DEFAULT_WALLPAPER, ChatWallpaperStyle.WHATSAPP_DOODLE.id)
+            ).id,
         )
     }
 
@@ -185,6 +197,27 @@ class SoundAndToneManager(context: Context) {
     fun setVibrateOnMessage(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_VIBRATE_MSG, enabled).apply()
         _preferences.value = _preferences.value.copy(vibrateOnMessage = enabled)
+    }
+
+    fun setNotifyMessages(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFY_MESSAGES, enabled).apply()
+        _preferences.value = _preferences.value.copy(notifyMessages = enabled)
+    }
+
+    fun setNotifyGroups(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFY_GROUPS, enabled).apply()
+        _preferences.value = _preferences.value.copy(notifyGroups = enabled)
+    }
+
+    fun setShowNotificationPreview(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_PREVIEW, enabled).apply()
+        _preferences.value = _preferences.value.copy(showNotificationPreview = enabled)
+    }
+
+    fun setDefaultWallpaperId(wallpaperId: String) {
+        val cleanId = ChatWallpaperStyle.fromId(wallpaperId).id
+        prefs.edit().putString(KEY_DEFAULT_WALLPAPER, cleanId).apply()
+        _preferences.value = _preferences.value.copy(defaultWallpaperId = cleanId)
     }
 
     fun resolveRingtoneTitle(uri: Uri?, fallback: String): String {
@@ -361,6 +394,15 @@ class SoundAndToneManager(context: Context) {
         activeMediaPlayer = null
         runCatching { activeRingtone?.stop() }
         activeRingtone = null
+        runCatching {
+            activeSynthTrack?.apply {
+                pause()
+                flush()
+                stop()
+                release()
+            }
+        }
+        activeSynthTrack = null
     }
 
     private fun startRepeatingCallVibration() {
@@ -472,13 +514,19 @@ class SoundAndToneManager(context: Context) {
                 .build()
         }.getOrNull() ?: return
 
+        activeSynthTrack = track
         try {
             track.write(pcm, 0, pcm.size)
             track.play()
             val durationMs = (pcm.size * 1000L) / sampleRate
             delay(durationMs + 40L)
         } finally {
+            if (activeSynthTrack === track) {
+                activeSynthTrack = null
+            }
             runCatching {
+                track.pause()
+                track.flush()
                 track.stop()
                 track.release()
             }
@@ -500,6 +548,10 @@ class SoundAndToneManager(context: Context) {
         private const val KEY_MSG_TITLE = "message_tone_title"
         private const val KEY_VIBRATE_CALL = "vibrate_on_call"
         private const val KEY_VIBRATE_MSG = "vibrate_on_message"
+        private const val KEY_NOTIFY_MESSAGES = "notify_messages"
+        private const val KEY_NOTIFY_GROUPS = "notify_groups"
+        private const val KEY_SHOW_PREVIEW = "show_notification_preview"
+        private const val KEY_DEFAULT_WALLPAPER = "default_wallpaper_id"
         private const val SYNTH_SAMPLE_RATE = 22050
         private const val MESSAGE_TONE_DEBOUNCE_MS = 700L
 

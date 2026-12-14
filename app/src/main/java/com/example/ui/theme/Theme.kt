@@ -11,8 +11,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 enum class AppThemeMode(val label: String) {
-    LIGHT("Mint & Sky"),
-    DARK("Ocean Dark"),
+    LIGHT("Silk Emerald"),
+    DARK("Obsidian Gold"),
     SYSTEM("System");
 
     companion object {
@@ -64,10 +64,10 @@ private val ChatterDarkColorScheme = darkColorScheme(
 )
 
 val ChatterShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(30.dp),
 )
 
 @Composable

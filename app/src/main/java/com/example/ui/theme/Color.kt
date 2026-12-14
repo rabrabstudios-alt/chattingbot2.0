@@ -2,51 +2,56 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Mint Emerald Light Green + Sky Azure Light Blue Palette
-val MintGreenPrimary = Color(0xFF0FA968)
-val MintGreenDeep = Color(0xFF067A4B)
-val MintGreenContainerLight = Color(0xFFCCFCE6)
-val MintGreenOnContainerLight = Color(0xFF044A2C)
+// Ultra-Modern Luxury Imperial Emerald, Sapphire & Champagne Gold Palette
+val MintGreenPrimary = Color(0xFF008F6F)
+val MintGreenDeep = Color(0xFF032621)
+val MintGreenContainerLight = Color(0xFFD3F4EA)
+val MintGreenOnContainerLight = Color(0xFF02362B)
 
-val SkyBlueAccent = Color(0xFF0EA5E9)
-val SkyBlueContainerLight = Color(0xFFDDF3FE)
-val SkyBlueOnContainerLight = Color(0xFF084266)
+val SkyBlueAccent = Color(0xFF0B6FA4)
+val SkyBlueContainerLight = Color(0xFFD9EEFC)
+val SkyBlueOnContainerLight = Color(0xFF063452)
 
-val AquaBridgeTertiary = Color(0xFF14B8A6)
-val AquaBridgeContainerLight = Color(0xFFCCFBF1)
-val AquaBridgeOnContainerLight = Color(0xFF0D4E47)
+// Brushed Champagne Gold luxury accent
+val AquaBridgeTertiary = Color(0xFFC29634)
+val AquaBridgeContainerLight = Color(0xFFF6EBD0)
+val AquaBridgeOnContainerLight = Color(0xFF473303)
 
-val MistSeafoamBg = Color(0xFFF1FBF7)
+val LuxuryGoldAccent = Color(0xFFD4AF37)
+val LuxuryGoldSoft = Color(0xFFE8C97A)
+
+val MistSeafoamBg = Color(0xFFF5F8F7)
 val SurfaceWhite = Color(0xFFFFFFFF)
-val SurfaceSkyMintLight = Color(0xFFE5F6FA)
-val InkPrimary = Color(0xFF0F242B)
-val InkSecondary = Color(0xFF476670)
-val OutlineMintSkyLight = Color(0xFFBFE4E2)
+val SurfaceSkyMintLight = Color(0xFFE9F1EF)
+val InkPrimary = Color(0xFF091A18)
+val InkSecondary = Color(0xFF46605D)
+val OutlineMintSkyLight = Color(0xFFD4E3DF)
 
-// Dark Ocean-Mint companion palette
-val MintGreenDarkPrimary = Color(0xFF4ADE80)
-val MintGreenDarkContainer = Color(0xFF0B4F33)
+// Dark Obsidian Velvet, Luminous Jade & Champagne Gold Palette
+val MintGreenDarkPrimary = Color(0xFF2DD4BF)
+val MintGreenDarkContainer = Color(0xFF083F38)
 val SkyBlueDarkAccent = Color(0xFF38BDF8)
-val SkyBlueDarkContainer = Color(0xFF0B4463)
-val AquaDarkTertiary = Color(0xFF5EEAD4)
+val SkyBlueDarkContainer = Color(0xFF0B3A56)
+val AquaDarkTertiary = Color(0xFFE8C170)
 
-val OceanObsidianBg = Color(0xFF071619)
-val OceanSurface = Color(0xFF0E2228)
-val OceanSurfaceHigh = Color(0xFF153139)
-val InkOnDark = Color(0xFFECF9F8)
-val InkMutedDark = Color(0xFF93BCC4)
-val OutlineDark = Color(0xFF234952)
+val OceanObsidianBg = Color(0xFF060E0F)
+val OceanSurface = Color(0xFF0C181A)
+val OceanSurfaceHigh = Color(0xFF132528)
+val InkOnDark = Color(0xFFF1F7F6)
+val InkMutedDark = Color(0xFF93B3B8)
+val OutlineDark = Color(0xFF1F3D42)
 
 // Status indicators
 val StatusOnline = Color(0xFF10B981)
 val StatusFocus = Color(0xFF0EA5E9)
 val StatusAway = Color(0xFF94A3B8)
+val StatusOffline = Color(0xFF64748B)
 
 val AvatarPalette = listOf(
-    "#0FA968", // Fresh Mint Green
-    "#0EA5E9", // Light Sky Blue
-    "#14B8A6", // Aqua Teal
-    "#22C55E", // Spring Leaf Green
-    "#38BDF8", // Azure Breeze
-    "#06B6D4", // Cyan Mist
+    "#008F6F", // Imperial Emerald
+    "#0B6FA4", // Deep Sapphire
+    "#C29634", // Champagne Gold
+    "#0D9488", // Jade Velvet
+    "#2563EB", // Royal Cobalt
+    "#059669", // Rich Malachite
 )

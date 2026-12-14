@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Chatbot"
+rootProject.name = "Chatting Bot"
 
 include(":app")

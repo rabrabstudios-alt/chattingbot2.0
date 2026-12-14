@@ -88,15 +88,21 @@ fun CallSessionOverlay(
     call: CallSession,
     currentUserId: String,
     isSpeakerOn: Boolean = false,
+    voiceBoostEnabled: Boolean = true,
+    activeAudioRouteLabel: String = "Auto Receiver",
     useFrontCamera: Boolean = true,
     localAudioLevel: Float = 0f,
     remoteAudioLevel: Float = 0f,
+    txPacketCount: Long = 0L,
+    rxPacketCount: Long = 0L,
     remoteVideoBitmap: Bitmap? = null,
+    callQualityLabel: String = "HD 720p · 16kHz",
     onAnswer: () -> Unit,
     onEndOrDecline: () -> Unit,
     onToggleVideo: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeakerphone: () -> Unit = {},
+    onToggleVoiceBoost: () -> Unit = {},
     onToggleCameraFacing: () -> Unit = {},
     onCameraFrame: (ImageProxy) -> Unit = { it.close() },
     onMicPermissionGranted: () -> Unit = {},
@@ -255,6 +261,20 @@ fun CallSessionOverlay(
                         onFrame = onCameraFrame,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 6.dp),
+                    ) {
+                        Text(
+                            text = if (useFrontCamera) "Front · Tap flip" else "Back · Tap flip",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
 
@@ -272,11 +292,27 @@ fun CallSessionOverlay(
                     shape = RoundedCornerShape(20.dp),
                 ) {
                     Text(
-                        text = if (isVideoCall) "Chatbot Video Call" else "Chatbot Voice Call",
+                        text = if (isVideoCall) "Chatting Bot HD Video" else "Chatting Bot HD Voice",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     )
+                }
+
+                if (callQualityLabel.isNotBlank()) {
+                    Surface(
+                        color = Color(0xFF0EA5E9).copy(alpha = 0.24f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("call_quality_badge"),
+                    ) {
+                        Text(
+                            text = callQualityLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFBAE6FD),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
 
                 if (!showRemoteVideo && !showLocalCamera) {
@@ -321,15 +357,52 @@ fun CallSessionOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AudioActivityPill(
-                            label = if (localMuted) "Mic Muted" else "Your Mic",
+                            label = if (localMuted) "Mic Muted" else "Mic · ${txPacketCount}p",
                             level = if (localMuted) 0f else localAudioLevel,
                             activeColor = Color(0xFF34D399),
                         )
                         AudioActivityPill(
-                            label = if (remoteMuted) "$peerName Muted" else peerName,
+                            label = if (remoteMuted) "$peerName Muted" else "$peerName · ${rxPacketCount}p",
                             level = if (remoteMuted) 0f else remoteAudioLevel,
                             activeColor = Color(0xFF38BDF8),
                         )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.clickable { onToggleSpeakerphone() },
+                        ) {
+                            Text(
+                                text = "Output: $activeAudioRouteLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                        Surface(
+                            color = if (voiceBoostEnabled) {
+                                Color(0xFF10B981).copy(alpha = 0.28f)
+                            } else {
+                                Color.White.copy(alpha = 0.14f)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .clickable { onToggleVoiceBoost() }
+                                .testTag("toggle_voice_boost_chip"),
+                        ) {
+                            Text(
+                                text = if (voiceBoostEnabled) "Voice Boost ON" else "Voice Boost OFF",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (voiceBoostEnabled) Color(0xFFA7F3D0) else Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
                     }
 
                     if (isVideoCall && !remoteVideoEnabled) {

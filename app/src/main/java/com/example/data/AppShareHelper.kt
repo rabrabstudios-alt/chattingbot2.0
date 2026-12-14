@@ -48,7 +48,7 @@ object AppShareHelper {
             versionCode = versionCode,
             sizeBytes = sizeBytes,
             formattedSize = formatFileSize(sizeBytes),
-            fileName = "Chatbot-v${versionName.replace(" ", "_")}.apk",
+            fileName = "ChattingBot-v${versionName.replace(" ", "_")}.apk",
         )
     }
 
@@ -99,14 +99,14 @@ object AppShareHelper {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/vnd.android.package-archive"
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Chatbot Android App (APK)")
+                    putExtra(Intent.EXTRA_SUBJECT, "Chatting Bot Android App (APK)")
                     putExtra(
                         Intent.EXTRA_TEXT,
-                        "Install Chatbot to chat, voice/video call over SIM & Wi-Fi, share Status & Reels!",
+                        "Install Chatting Bot for Gemini AI chat, HD voice/video calls over SIM & Wi-Fi, Status & Reels!",
                     )
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val chooser = Intent.createChooser(shareIntent, "Share Chatbot APK").apply {
+                val chooser = Intent.createChooser(shareIntent, "Share Chatting Bot APK").apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }

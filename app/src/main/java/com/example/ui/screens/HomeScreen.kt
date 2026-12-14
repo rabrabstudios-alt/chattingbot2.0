@@ -1,13 +1,22 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -34,25 +44,41 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MarkChatRead
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RingVolume
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Contacts
@@ -60,16 +86,20 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,10 +118,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,15 +138,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppShareHelper
+import com.example.data.ContactIntentHelper
 import com.example.data.ShareLinkHelper
 import com.example.data.SimNetworkManager
 import com.example.data.SimNetworkState
 import com.example.data.TonePreferences
 import com.example.data.TonePreset
+import com.example.data.WhatsAppHelpers
+import com.example.data.sql.ChatRoomPrefEntity
+import com.example.data.sql.StarredMessageEntity
 import com.example.model.AvailabilityStatus
 import com.example.model.CallSession
 import com.example.model.ChatRoom
@@ -126,14 +163,22 @@ import com.example.model.ReelItem
 import com.example.model.StatusStory
 import com.example.model.UiState
 import com.example.model.UserProfile
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.example.ui.components.AppApkShareDialog
 import com.example.ui.components.CallHistoryDialog
+import com.example.ui.components.ChatterBrandLogo
 import com.example.ui.components.CommunicatePersonDialog
 import com.example.ui.components.CreateStatusDialog
+import com.example.ui.components.LuxuryGlassCard
+import com.example.ui.components.NewWhatsAppChatDialog
 import com.example.ui.components.OpenSharedLinkDialog
 import com.example.ui.components.ShareLinkDialog
 import com.example.ui.components.SimNetworkOptimizerDialog
 import com.example.ui.components.SimSignalPill
+import com.example.ui.components.StarredMessagesDialog
 import com.example.ui.components.StatusStoriesStrip
 import com.example.ui.components.StatusViewerDialog
 import com.example.ui.components.ToneSettingsDialog
@@ -143,6 +188,9 @@ import com.example.ui.components.parseHexColor
 import com.example.ui.components.statusColor
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.AvatarPalette
+import com.example.ui.theme.LuxuryGoldAccent
+import com.example.ui.theme.LuxuryGoldSoft
+import com.example.ui.viewmodel.ChatRoomViewModel
 import com.example.ui.viewmodel.ResolvedPersonTarget
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -208,6 +256,9 @@ fun HomeScreen(
         status: AvailabilityStatus,
         avatarColorHex: String,
         discoverable: Boolean,
+        avatarBase64: String?,
+        phoneNumber: String?,
+        phoneVerified: Boolean?,
     ) -> Unit,
     onSignOutClick: () -> Unit,
     callsHistoryState: UiState<List<CallSession>> = UiState.Success(emptyList()),
@@ -228,20 +279,56 @@ fun HomeScreen(
     onPreviewMessageTone: () -> Unit = {},
     onToggleVibrateOnCall: (Boolean) -> Unit = {},
     onToggleVibrateOnMessage: (Boolean) -> Unit = {},
+    onToggleNotifyMessages: (Boolean) -> Unit = {},
+    onToggleNotifyGroups: (Boolean) -> Unit = {},
+    onToggleShowNotificationPreview: (Boolean) -> Unit = {},
+    onSelectDefaultWallpaper: (String) -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
+    onSuggestReelCaption: (suspend (String) -> Result<String>)? = null,
+    roomPrefsMap: Map<String, ChatRoomPrefEntity> = emptyMap(),
+    starredMessages: List<StarredMessageEntity> = emptyList(),
+    onCreateGroupOrChannel: (
+        title: String,
+        description: String,
+        visibility: String,
+        wsEndpoint: String?,
+        memberUids: List<String>,
+        avatarBase64: String?,
+    ) -> Unit = { title, desc, visibility, wsUrl, _, _ ->
+        onCreateChannel(title, desc, visibility, wsUrl)
+    },
+    onEncodeProfileAvatar: (Uri, (String) -> Unit) -> Unit = { _, _ -> },
+    onEncodeGroupAvatar: (Uri, (String) -> Unit) -> Unit = { _, _ -> },
+    onVerifyPhone: (String) -> Unit = {},
+    onUpdatePrivacySettings: (discoverable: Boolean, showOnlineStatus: Boolean, readReceiptsEnabled: Boolean) -> Unit = { _, _, _ -> },
+    onToggleBlockUser: (targetUid: String, block: Boolean) -> Unit = { _, _ -> },
+    onToggleRoomPinned: (String) -> Unit = {},
+    onToggleRoomMuted: (String) -> Unit = {},
+    onToggleRoomArchived: (String) -> Unit = {},
+    onMarkRoomRead: (roomId: String, messageCount: Int) -> Unit = { _, _ -> },
+    onRemoveStarredMessage: (String) -> Unit = {},
+    onStartRoomCall: (ChatRoom, String) -> Unit = { _, _ -> },
+    chatRoomViewModelProvider: (@Composable (String) -> ChatRoomViewModel)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Chats, 1 = Reels, 2 = Contacts, 3 = Discover, 4 = Profile
-    var showCreateChannelDialog by remember { mutableStateOf(false) }
+    var selectedRoomId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showNewChatWizard by remember { mutableStateOf(false) }
+    var newChatInitialTab by remember { mutableIntStateOf(0) }
+    var showStarredDialog by remember { mutableStateOf(false) }
     var showCreateStatusDialog by remember { mutableStateOf(false) }
     var viewingStatus by remember { mutableStateOf<StatusStory?>(null) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showPhoneOtpNumber by rememberSaveable { mutableStateOf<String?>(null) }
+    var showBlockedUsersDialog by remember { mutableStateOf(false) }
     var showShareMyLinkDialog by remember { mutableStateOf(false) }
     var showOpenLinkDialog by remember { mutableStateOf(false) }
     var showSimOptimizerDialog by remember { mutableStateOf(false) }
     var showApkShareDialog by remember { mutableStateOf(false) }
     var showCallHistoryDialog by remember { mutableStateOf(false) }
     var showToneSettingsDialog by remember { mutableStateOf(false) }
+    var showAudioDiagDialog by remember { mutableStateOf(false) }
     var shareOptionalPhone by rememberSaveable { mutableStateOf("") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -255,6 +342,19 @@ fun HomeScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useRail = maxWidth >= 680.dp
+        val isTwoColumn = maxWidth >= 840.dp && selectedTab == 0 && chatRoomViewModelProvider != null
+        val myRoomsList = (myRoomsState as? UiState.Success)?.data.orEmpty()
+        val discoverableUsersList = (discoverableUsersState as? UiState.Success)?.data.orEmpty()
+        val openRoomInLayout: (String) -> Unit = { roomId ->
+            val count = myRoomsList.firstOrNull { it.id == roomId }?.messageCount ?: 0
+            onMarkRoomRead(roomId, count)
+            if (maxWidth >= 840.dp && chatRoomViewModelProvider != null) {
+                selectedTab = 0
+                selectedRoomId = roomId
+            } else {
+                onOpenRoom(roomId)
+            }
+        }
 
         Scaffold(
             contentWindowInsets = WindowInsets.statusBars,
@@ -262,25 +362,55 @@ fun HomeScreen(
             topBar = {
                 TopAppBar(
                     title = {
-                        Column {
-                            Text(
-                                text = when (selectedTab) {
-                                    0 -> stringResource(R.string.app_name)
-                                    1 -> stringResource(R.string.nav_reels)
-                                    2 -> stringResource(R.string.nav_contacts)
-                                    3 -> stringResource(R.string.nav_discover)
-                                    else -> stringResource(R.string.nav_profile)
-                                },
-                                style = MaterialTheme.typography.headlineSmall,
-                            )
-                            Text(
-                                text = "@${myProfile.handle} · ${myProfile.status}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ChatterBrandLogo(size = 38.dp)
+                            Column {
+                                Text(
+                                    text = when (selectedTab) {
+                                        0 -> stringResource(R.string.app_name)
+                                        1 -> stringResource(R.string.nav_reels)
+                                        2 -> stringResource(R.string.nav_contacts)
+                                        3 -> stringResource(R.string.nav_discover)
+                                        else -> stringResource(R.string.nav_profile)
+                                    },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(statusColor(myProfile.status)),
+                                    )
+                                    Text(
+                                        text = "@${myProfile.handle} · ${myProfile.status} · 1,100+ Tools",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = onOpenAiAssistant,
+                            modifier = Modifier.testTag("ai_assistant_top_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = stringResource(R.string.cd_gemini_ai),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         IconButton(
                             onClick = { showCallHistoryDialog = true },
                             modifier = Modifier.testTag("call_history_top_button"),
@@ -323,6 +453,7 @@ fun HomeScreen(
                             size = 36.dp,
                             status = myProfile.status,
                             photoUrl = myProfile.photoUrl,
+                            avatarBase64 = myProfile.avatarBase64,
                             modifier = Modifier
                                 .padding(end = 16.dp)
                                 .minimumInteractiveComponentSize()
@@ -331,13 +462,33 @@ fun HomeScreen(
                         )
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                     ),
                 )
             },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(windowInsets = WindowInsets.navigationBars) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                            LuxuryGoldSoft.copy(alpha = 0.55f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                        )
+                                    )
+                                ),
+                        )
+                        NavigationBar(
+                            windowInsets = WindowInsets.navigationBars,
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                            tonalElevation = 2.dp,
+                        ) {
                         NavigationBarItem(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
@@ -398,13 +549,17 @@ fun HomeScreen(
                             label = { Text(stringResource(R.string.nav_profile)) },
                             modifier = Modifier.testTag("nav_profile"),
                         )
+                        }
                     }
                 }
             },
             floatingActionButton = {
-                if (selectedTab == 0 || selectedTab == 3) {
+                if ((selectedTab == 0 && !(isTwoColumn && selectedRoomId != null)) || selectedTab == 3) {
                     FloatingActionButton(
-                        onClick = { showCreateChannelDialog = true },
+                        onClick = {
+                            newChatInitialTab = if (selectedTab == 3) 1 else 0
+                            showNewChatWizard = true
+                        },
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.testTag("create_channel_fab"),
@@ -490,21 +645,147 @@ fun HomeScreen(
                 ) {
                     val statusesList = (statusesState as? UiState.Success)?.data.orEmpty()
                     when (selectedTab) {
-                        0 -> ChatsTabContent(
-                            myProfile = myProfile,
-                            myRoomsState = myRoomsState,
-                            statuses = statusesList,
-                            simState = simState,
-                            searchQuery = searchQuery,
-                            onSearchQueryChange = { searchQuery = it },
-                            onOpenRoom = onOpenRoom,
-                            onCreateChannelClick = { showCreateChannelDialog = true },
-                            onExploreClick = { selectedTab = 3 },
-                            onAddStatusClick = { showCreateStatusDialog = true },
-                            onOpenStatus = { story -> viewingStatus = story },
-                            onOpenSimOptimizer = { showSimOptimizerDialog = true },
-                            onOpenApkShare = { showApkShareDialog = true },
-                        )
+                        0 -> {
+                            if (isTwoColumn) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("two_column_chat_dashboard"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(380.dp)
+                                            .fillMaxHeight(),
+                                    ) {
+                                        ChatsTabContent(
+                                            myProfile = myProfile,
+                                            myRoomsState = myRoomsState,
+                                            discoverableUsers = discoverableUsersList,
+                                            roomPrefsMap = roomPrefsMap,
+                                            starredCount = starredMessages.size,
+                                            statuses = statusesList,
+                                            simState = simState,
+                                            searchQuery = searchQuery,
+                                            selectedRoomId = selectedRoomId,
+                                            onSearchQueryChange = { searchQuery = it },
+                                            onOpenRoom = openRoomInLayout,
+                                            onCreateChannelClick = {
+                                                newChatInitialTab = 1
+                                                showNewChatWizard = true
+                                            },
+                                            onNewChatClick = {
+                                                newChatInitialTab = 0
+                                                showNewChatWizard = true
+                                            },
+                                            onExploreClick = { selectedTab = 3 },
+                                            onAddStatusClick = { showCreateStatusDialog = true },
+                                            onOpenStatus = { story -> viewingStatus = story },
+                                            onOpenSimOptimizer = { showSimOptimizerDialog = true },
+                                            onOpenAudioDiagnostics = { showAudioDiagDialog = true },
+                                            onOpenApkShare = { showApkShareDialog = true },
+                                            onOpenAiAssistant = onOpenAiAssistant,
+                                            onOpenStarred = { showStarredDialog = true },
+                                            onToggleRoomPinned = onToggleRoomPinned,
+                                            onToggleRoomMuted = onToggleRoomMuted,
+                                            onToggleRoomArchived = onToggleRoomArchived,
+                                            onMarkRoomRead = { roomId ->
+                                                val count = myRoomsList.firstOrNull { it.id == roomId }?.messageCount ?: 0
+                                                onMarkRoomRead(roomId, count)
+                                            },
+                                        )
+                                    }
+                                    VerticalDivider()
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
+                                    ) {
+                                        val activeRoomId = selectedRoomId
+                                        if (activeRoomId != null) {
+                                            BackHandler { selectedRoomId = null }
+                                            key(activeRoomId) {
+                                                val roomVm = chatRoomViewModelProvider!!.invoke(activeRoomId)
+                                                ChatRoomScreen(
+                                                    viewModel = roomVm,
+                                                    onNavigateBack = { selectedRoomId = null },
+                                                    onStartRoomCall = onStartRoomCall,
+                                                    simState = simState,
+                                                    onOpenSimOptimizer = { showSimOptimizerDialog = true },
+                                                    showBackButton = false,
+                                                )
+                                            }
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(32.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Card(
+                                                    shape = RoundedCornerShape(28.dp),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(32.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                                    ) {
+                                                        ChatterBrandLogo(size = 64.dp)
+                                                        Text(
+                                                            text = "Select a conversation",
+                                                            style = MaterialTheme.typography.titleLarge,
+                                                        )
+                                                        Text(
+                                                            text = "Pick any chat, DM, or group from the left panel to message, share documents, or start HD calls.",
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                ChatsTabContent(
+                                    myProfile = myProfile,
+                                    myRoomsState = myRoomsState,
+                                    discoverableUsers = discoverableUsersList,
+                                    roomPrefsMap = roomPrefsMap,
+                                    starredCount = starredMessages.size,
+                                    statuses = statusesList,
+                                    simState = simState,
+                                    searchQuery = searchQuery,
+                                    selectedRoomId = null,
+                                    onSearchQueryChange = { searchQuery = it },
+                                    onOpenRoom = openRoomInLayout,
+                                    onCreateChannelClick = {
+                                        newChatInitialTab = 1
+                                        showNewChatWizard = true
+                                    },
+                                    onNewChatClick = {
+                                        newChatInitialTab = 0
+                                        showNewChatWizard = true
+                                    },
+                                    onExploreClick = { selectedTab = 3 },
+                                    onAddStatusClick = { showCreateStatusDialog = true },
+                                    onOpenStatus = { story -> viewingStatus = story },
+                                    onOpenSimOptimizer = { showSimOptimizerDialog = true },
+                                    onOpenAudioDiagnostics = { showAudioDiagDialog = true },
+                                    onOpenApkShare = { showApkShareDialog = true },
+                                    onOpenAiAssistant = onOpenAiAssistant,
+                                    onOpenStarred = { showStarredDialog = true },
+                                    onToggleRoomPinned = onToggleRoomPinned,
+                                    onToggleRoomMuted = onToggleRoomMuted,
+                                    onToggleRoomArchived = onToggleRoomArchived,
+                                    onMarkRoomRead = { roomId ->
+                                        val count = myRoomsList.firstOrNull { it.id == roomId }?.messageCount ?: 0
+                                        onMarkRoomRead(roomId, count)
+                                    },
+                                )
+                            }
+                        }
                         1 -> ReelsTabContent(
                             myProfile = myProfile,
                             reelsState = reelsState,
@@ -528,6 +809,7 @@ fun HomeScreen(
                             onCrossPostToReel = onCrossPostToReel,
                             onCrossPostToStatus = onCrossPostToStatus,
                             onShowMessage = onShowMessage,
+                            onSuggestReelCaption = onSuggestReelCaption,
                         )
                         2 -> ContactsTabContent(
                             myProfile = myProfile,
@@ -544,7 +826,7 @@ fun HomeScreen(
                             publicRoomsState = publicRoomsState,
                             discoverableUsersState = discoverableUsersState,
                             onJoinRoom = onJoinPublicRoom,
-                            onOpenRoom = onOpenRoom,
+                            onOpenRoom = openRoomInLayout,
                             onStartDirectMessage = onStartDirectMessage,
                             onStartUserCall = onStartUserCall,
                             onOpenUserCommunicate = onOpenUserCommunicate,
@@ -565,23 +847,27 @@ fun HomeScreen(
                                     newStatus,
                                     myProfile.avatarColorHex,
                                     myProfile.discoverable,
+                                    myProfile.avatarBase64,
+                                    myProfile.phoneNumber,
+                                    myProfile.phoneVerified,
                                 )
                             },
-                            onDiscoverableChange = { next ->
-                                onUpdateProfile(
-                                    myProfile.displayName,
-                                    myProfile.handle,
-                                    myProfile.bio,
-                                    AvailabilityStatus.fromLabel(myProfile.status),
-                                    myProfile.avatarColorHex,
-                                    next,
-                                )
+                            onVerifyPhoneClick = {
+                                val cleanPhone = ContactIntentHelper.sanitizePhoneNumber(myProfile.phoneNumber)
+                                if (cleanPhone.length >= 6) {
+                                    showPhoneOtpNumber = cleanPhone
+                                } else {
+                                    showEditProfileDialog = true
+                                }
                             },
+                            onUpdatePrivacySettings = onUpdatePrivacySettings,
+                            onOpenBlockedContacts = { showBlockedUsersDialog = true },
                             onEditProfileClick = { showEditProfileDialog = true },
                             onShareMyLinkClick = { showShareMyLinkDialog = true },
                             onOpenSimOptimizer = { showSimOptimizerDialog = true },
                             onOpenApkShare = { showApkShareDialog = true },
                             onOpenCallHistory = { showCallHistoryDialog = true },
+                            onOpenAudioDiagnostics = { showAudioDiagDialog = true },
                             onOpenToneSettings = { showToneSettingsDialog = true },
                             onPreviewCallTone = onPreviewCallTone,
                             onSetThemeMode = onSetThemeMode,
@@ -593,13 +879,36 @@ fun HomeScreen(
         }
     }
 
-    if (showCreateChannelDialog) {
-        CreateChannelDialog(
-            onDismiss = { showCreateChannelDialog = false },
-            onCreate = { title, desc, visibility, wsUrl ->
-                showCreateChannelDialog = false
-                onCreateChannel(title, desc, visibility, wsUrl)
+    if (showNewChatWizard) {
+        NewWhatsAppChatDialog(
+            discoverableUsers = (discoverableUsersState as? UiState.Success)?.data.orEmpty(),
+            savedContacts = (contactsState as? UiState.Success)?.data.orEmpty(),
+            initialTab = newChatInitialTab,
+            onStartDirectMessage = onStartDirectMessage,
+            onOpenContact = onOpenContactCommunicate,
+            onEncodeGroupAvatar = onEncodeGroupAvatar,
+            onCreateGroupOrChannel = { title, desc, visibility, wsUrl, memberUids, avatarBase64 ->
+                showNewChatWizard = false
+                onCreateGroupOrChannel(title, desc, visibility, wsUrl, memberUids, avatarBase64)
             },
+            onOpenLinkClick = { showOpenLinkDialog = true },
+            onDismiss = { showNewChatWizard = false },
+        )
+    }
+
+    if (showStarredDialog) {
+        StarredMessagesDialog(
+            starredMessages = starredMessages,
+            onOpenRoom = { roomId ->
+                showStarredDialog = false
+                if (chatRoomViewModelProvider != null && selectedTab == 0) {
+                    selectedRoomId = roomId
+                } else {
+                    onOpenRoom(roomId)
+                }
+            },
+            onRemoveStar = onRemoveStarredMessage,
+            onDismiss = { showStarredDialog = false },
         )
     }
 
@@ -607,10 +916,83 @@ fun HomeScreen(
         EditProfileDialog(
             profile = myProfile,
             isSaving = isSavingProfile,
+            onEncodeAvatar = onEncodeProfileAvatar,
             onDismiss = { showEditProfileDialog = false },
-            onSave = { name, handle, bio, status, color, discoverable ->
+            onSave = { name, handle, bio, status, color, discoverable, avatarBase64, phone, verified ->
                 showEditProfileDialog = false
-                onUpdateProfile(name, handle, bio, status, color, discoverable)
+                onUpdateProfile(name, handle, bio, status, color, discoverable, avatarBase64, phone, verified)
+            },
+        )
+    }
+
+    showPhoneOtpNumber?.let { phoneToVerify ->
+        OtpVerificationDialog(
+            phoneNumber = phoneToVerify,
+            onVerified = { verifiedPhone ->
+                showPhoneOtpNumber = null
+                onVerifyPhone(verifiedPhone)
+            },
+            onDismiss = { showPhoneOtpNumber = null },
+        )
+    }
+
+    if (showBlockedUsersDialog) {
+        val discoverableUsers = (discoverableUsersState as? UiState.Success)?.data.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showBlockedUsersDialog = false },
+            title = { Text("Blocked Contacts") },
+            text = {
+                if (myProfile.blockedUids.isEmpty()) {
+                    Text(
+                        text = "You haven't blocked any contacts.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        myProfile.blockedUids.forEach { blockedUid ->
+                            val peer = discoverableUsers.firstOrNull { it.userId == blockedUid }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                UserAvatar(
+                                    displayName = peer?.displayName ?: "Blocked User",
+                                    avatarColorHex = peer?.avatarColorHex ?: "#64748B",
+                                    size = 36.dp,
+                                    photoUrl = peer?.photoUrl,
+                                    avatarBase64 = peer?.avatarBase64,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = peer?.displayName ?: "Member (${blockedUid.take(6)})",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    if (peer != null) {
+                                        Text(
+                                            text = "@${peer.handle}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { onToggleBlockUser(blockedUid, false) }) {
+                                    Text("Unblock")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBlockedUsersDialog = false }) {
+                    Text("Close")
+                }
             },
         )
     }
@@ -625,7 +1007,7 @@ fun HomeScreen(
         val shareMessage = ShareLinkHelper.buildProfileShareMessage(myProfile, shareOptionalPhone)
         ShareLinkDialog(
             title = stringResource(R.string.action_share_my_link),
-            subtitle = "Share this link with another person so they can open Chatbot to chat, call, or message @${myProfile.handle}.",
+            subtitle = "Share this link with another person so they can open Chatting Bot to chat, call, or message @${myProfile.handle}.",
             linkUrl = linkUrl,
             shareMessage = shareMessage,
             optionalPhoneValue = shareOptionalPhone,
@@ -638,13 +1020,10 @@ fun HomeScreen(
             warningActionLabel = if (!myProfile.discoverable) "Turn On Directory Visibility" else null,
             onWarningAction = if (!myProfile.discoverable) {
                 {
-                    onUpdateProfile(
-                        myProfile.displayName,
-                        myProfile.handle,
-                        myProfile.bio,
-                        AvailabilityStatus.fromLabel(myProfile.status),
-                        myProfile.avatarColorHex,
+                    onUpdatePrivacySettings(
                         true,
+                        myProfile.showOnlineStatus,
+                        myProfile.readReceiptsEnabled,
                     )
                 }
             } else {
@@ -714,6 +1093,8 @@ fun HomeScreen(
         StatusViewerDialog(
             story = story,
             currentUserId = myProfile.userId,
+            discoverableUsers = (discoverableUsersState as? UiState.Success)?.data.orEmpty(),
+            myProfile = myProfile,
             onMarkViewed = onMarkStatusViewed,
             onDelete = { statusId ->
                 onDeleteStatus(statusId)
@@ -763,49 +1144,88 @@ fun HomeScreen(
             onPreviewMessageTone = onPreviewMessageTone,
             onToggleVibrateOnCall = onToggleVibrateOnCall,
             onToggleVibrateOnMessage = onToggleVibrateOnMessage,
+            onToggleNotifyMessages = onToggleNotifyMessages,
+            onToggleNotifyGroups = onToggleNotifyGroups,
+            onToggleShowPreview = onToggleShowNotificationPreview,
+            onSelectDefaultWallpaper = onSelectDefaultWallpaper,
             onShowMessage = onShowMessage,
             onDismiss = { showToneSettingsDialog = false },
         )
     }
+
+    if (showAudioDiagDialog) {
+        com.example.ui.components.CallAudioDiagnosticsDialog(
+            onDismiss = { showAudioDiagDialog = false },
+        )
+    }
+}
+
+private enum class ChatFilterChip {
+    ALL, UNREAD, GROUPS, DMS, ARCHIVED
 }
 
 @Composable
 private fun ChatsTabContent(
     myProfile: UserProfile,
     myRoomsState: UiState<List<ChatRoom>>,
+    discoverableUsers: List<PublicUserProfile>,
+    roomPrefsMap: Map<String, ChatRoomPrefEntity>,
+    starredCount: Int,
     statuses: List<StatusStory>,
     simState: SimNetworkState,
     searchQuery: String,
+    selectedRoomId: String? = null,
     onSearchQueryChange: (String) -> Unit,
     onOpenRoom: (String) -> Unit,
     onCreateChannelClick: () -> Unit,
+    onNewChatClick: () -> Unit,
     onExploreClick: () -> Unit,
     onAddStatusClick: () -> Unit,
     onOpenStatus: (StatusStory) -> Unit,
     onOpenSimOptimizer: () -> Unit,
+    onOpenAudioDiagnostics: () -> Unit = {},
     onOpenApkShare: () -> Unit,
+    onOpenAiAssistant: () -> Unit,
+    onOpenStarred: () -> Unit,
+    onToggleRoomPinned: (String) -> Unit,
+    onToggleRoomMuted: (String) -> Unit,
+    onToggleRoomArchived: (String) -> Unit,
+    onMarkRoomRead: (String) -> Unit,
 ) {
+    var selectedFilter by rememberSaveable { mutableStateOf(ChatFilterChip.ALL) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 720.dp)
             .padding(horizontal = 16.dp),
     ) {
-        // Light Green + Light Blue SIM Connection & APK Quick Strip
+        // Luxury Emerald-Gold SIM Connection, Audio Check & APK Quick Strip
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(22.dp))
                 .background(
                     Brush.horizontalGradient(
                         listOf(
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
                         )
                     )
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            LuxuryGoldSoft.copy(alpha = 0.65f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        )
+                    ),
+                    RoundedCornerShape(22.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 9.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -829,17 +1249,107 @@ private fun ChatsTabContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                FilledTonalButton(
-                    onClick = onOpenApkShare,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .testTag("chats_banner_apk_button"),
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(
+                        onClick = onOpenAudioDiagnostics,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("chats_banner_audio_button"),
+                    ) {
+                        Icon(Icons.Default.GraphicEq, null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Audio", style = MaterialTheme.typography.labelMedium)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenApkShare,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("chats_banner_apk_button"),
+                    ) {
+                        Icon(Icons.Default.Download, null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("APK", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        // Chatting Bot Gemini AI Concierge Launcher
+        LuxuryGlassCard(
+            highlightGold = true,
+            cornerRadius = 22.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .clickable(onClick = onOpenAiAssistant)
+                .testTag("chats_tab_ai_card"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    Icon(Icons.Default.Download, null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("APK", style = MaterialTheme.typography.labelMedium)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gemini_ai_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = "Studio AI",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Ask Gemini AI, draft replies, or analyze photos",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = "Ask AI",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
@@ -847,13 +1357,18 @@ private fun ChatsTabContent(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
-            placeholder = { Text("Search channels & DMs...") },
+            placeholder = { Text("Ask AI or search chats...") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(26.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(top = 8.dp, bottom = 4.dp)
                 .testTag("search_rooms_input"),
         )
 
@@ -863,8 +1378,79 @@ private fun ChatsTabContent(
             currentUserId = myProfile.userId,
             onAddStatusClick = onAddStatusClick,
             onOpenStatus = onOpenStatus,
-            modifier = Modifier.padding(bottom = 8.dp),
+            modifier = Modifier.padding(bottom = 4.dp),
         )
+
+        val allRooms = (myRoomsState as? UiState.Success)?.data.orEmpty()
+        val unreadCount = remember(allRooms, roomPrefsMap, myProfile.userId) {
+            allRooms.count { room ->
+                val pref = roomPrefsMap[room.id]
+                pref?.archived != true && WhatsAppHelpers.isRoomUnread(room, pref, myProfile.userId)
+            }
+        }
+        val archivedCount = remember(allRooms, roomPrefsMap) {
+            allRooms.count { roomPrefsMap[it.id]?.archived == true }
+        }
+
+        // Smart Inbox Filter Chips + Starred Vault shortcut
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = selectedFilter == ChatFilterChip.ALL,
+                onClick = { selectedFilter = ChatFilterChip.ALL },
+                label = { Text("All") },
+                modifier = Modifier.testTag("filter_chip_all"),
+            )
+            FilterChip(
+                selected = selectedFilter == ChatFilterChip.UNREAD,
+                onClick = { selectedFilter = ChatFilterChip.UNREAD },
+                label = {
+                    Text(if (unreadCount > 0) "Unread ($unreadCount)" else "Unread")
+                },
+                modifier = Modifier.testTag("filter_chip_unread"),
+            )
+            FilterChip(
+                selected = selectedFilter == ChatFilterChip.GROUPS,
+                onClick = { selectedFilter = ChatFilterChip.GROUPS },
+                label = { Text("Groups") },
+                modifier = Modifier.testTag("filter_chip_groups"),
+            )
+            FilterChip(
+                selected = selectedFilter == ChatFilterChip.DMS,
+                onClick = { selectedFilter = ChatFilterChip.DMS },
+                label = { Text("DMs") },
+                modifier = Modifier.testTag("filter_chip_dms"),
+            )
+            if (archivedCount > 0 || selectedFilter == ChatFilterChip.ARCHIVED) {
+                FilterChip(
+                    selected = selectedFilter == ChatFilterChip.ARCHIVED,
+                    onClick = { selectedFilter = ChatFilterChip.ARCHIVED },
+                    label = { Text("Archived ($archivedCount)") },
+                    modifier = Modifier.testTag("filter_chip_archived"),
+                )
+            }
+            AssistChip(
+                onClick = onOpenStarred,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = stringResource(R.string.cd_starred_messages),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = {
+                    Text(if (starredCount > 0) "Starred ($starredCount)" else "Starred")
+                },
+                modifier = Modifier.testTag("open_starred_messages_chip"),
+            )
+        }
 
         when (myRoomsState) {
             is UiState.Loading -> {
@@ -876,28 +1462,62 @@ private fun ChatsTabContent(
                 ErrorStateBanner(message = myRoomsState.message)
             }
             is UiState.Success -> {
-                val filtered = remember(myRoomsState.data, searchQuery) {
-                    if (searchQuery.isBlank()) myRoomsState.data
+                val filtered = remember(myRoomsState.data, roomPrefsMap, searchQuery, selectedFilter, myProfile.userId) {
+                    val byQuery = if (searchQuery.isBlank()) myRoomsState.data
                     else myRoomsState.data.filter {
                         it.title.contains(searchQuery, ignoreCase = true) ||
-                            it.lastMessageText.contains(searchQuery, ignoreCase = true)
+                            it.lastMessageText.contains(searchQuery, ignoreCase = true) ||
+                            it.lastMessageSenderName.contains(searchQuery, ignoreCase = true)
                     }
+                    val byChip = byQuery.filter { room ->
+                        val pref = roomPrefsMap[room.id]
+                        val isArchived = pref?.archived == true
+                        when (selectedFilter) {
+                            ChatFilterChip.ALL -> !isArchived
+                            ChatFilterChip.UNREAD -> !isArchived && WhatsAppHelpers.isRoomUnread(room, pref, myProfile.userId)
+                            ChatFilterChip.GROUPS -> !isArchived && room.roomType != "direct"
+                            ChatFilterChip.DMS -> !isArchived && room.roomType == "direct"
+                            ChatFilterChip.ARCHIVED -> isArchived
+                        }
+                    }
+                    WhatsAppHelpers.sortRoomsWhatsAppStyle(byChip, roomPrefsMap)
                 }
                 if (filtered.isEmpty()) {
                     EmptyChatsCard(
-                        hasSearch = searchQuery.isNotBlank(),
-                        onCreateChannelClick = onCreateChannelClick,
-                        onExploreClick = onExploreClick,
+                        hasSearch = searchQuery.isNotBlank() || selectedFilter != ChatFilterChip.ALL,
+                        onCreateChannelClick = onNewChatClick,
+                        onExploreClick = {
+                            if (selectedFilter != ChatFilterChip.ALL) {
+                                selectedFilter = ChatFilterChip.ALL
+                            } else {
+                                onExploreClick()
+                            }
+                        },
                     )
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 88.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(filtered, key = { it.id }) { room ->
+                            val pref = roomPrefsMap[room.id]
+                            val peerProfile = remember(room.memberUids, discoverableUsers, myProfile.userId) {
+                                if (room.roomType == "direct") {
+                                    val peerUid = room.memberUids.firstOrNull { it != myProfile.userId }
+                                    discoverableUsers.firstOrNull { it.userId == peerUid }
+                                } else null
+                            }
                             RoomRowCard(
                                 room = room,
+                                currentUserId = myProfile.userId,
+                                peerProfile = peerProfile,
+                                pref = pref,
+                                isSelected = room.id == selectedRoomId,
                                 onClick = { onOpenRoom(room.id) },
+                                onTogglePin = { onToggleRoomPinned(room.id) },
+                                onToggleMute = { onToggleRoomMuted(room.id) },
+                                onToggleArchive = { onToggleRoomArchived(room.id) },
+                                onMarkRead = { onMarkRoomRead(room.id) },
                             )
                         }
                     }
@@ -907,123 +1527,289 @@ private fun ChatsTabContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RoomRowCard(
     room: ChatRoom,
+    currentUserId: String,
+    peerProfile: PublicUserProfile?,
+    pref: ChatRoomPrefEntity?,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleArchive: () -> Unit,
+    onMarkRead: () -> Unit,
 ) {
+    var showContextMenu by remember { mutableStateOf(false) }
     val hasWebSocket = !room.wsEndpoint.isNullOrBlank()
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("room_card_${room.id}"),
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Surface(
-                color = if (room.roomType == "direct") {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = when {
-                            room.roomType == "direct" -> Icons.Default.Person
-                            room.visibility == "public" -> Icons.Default.Public
-                            else -> Icons.Default.Lock
-                        },
-                        contentDescription = null,
-                        tint = if (room.roomType == "direct") {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                    )
-                }
-            }
+    val isPinned = pref?.pinned == true
+    val isMuted = pref?.muted == true
+    val isArchived = pref?.archived == true
+    val unreadCount = WhatsAppHelpers.getUnreadCount(room, pref, currentUserId)
+    val isUnread = unreadCount > 0
+    val sentByMe = room.lastMessageSenderId.isNotBlank() && room.lastMessageSenderId == currentUserId
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = room.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+    Box {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+            border = BorderStroke(
+                width = if (isSelected || isPinned) 1.25.dp else 1.dp,
+                brush = if (isSelected || isPinned) {
+                    Brush.linearGradient(
+                        listOf(
+                            LuxuryGoldSoft.copy(alpha = 0.68f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
+                        )
                     )
+                } else {
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                        )
+                    )
+                },
+            ),
+            tonalElevation = if (isPinned || isSelected) 2.dp else 1.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { showContextMenu = true },
+                )
+                .testTag("room_card_${room.id}"),
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (room.roomType == "direct" && peerProfile != null) {
+                    UserAvatar(
+                        displayName = peerProfile.displayName,
+                        avatarColorHex = peerProfile.avatarColorHex,
+                        size = 50.dp,
+                        status = peerProfile.status,
+                        photoUrl = peerProfile.photoUrl,
+                        avatarBase64 = peerProfile.avatarBase64,
+                    )
+                } else if (room.roomType != "direct" && !room.avatarBase64.isNullOrBlank()) {
+                    UserAvatar(
+                        displayName = room.title,
+                        avatarColorHex = "#0FA968",
+                        size = 50.dp,
+                        avatarBase64 = room.avatarBase64,
+                    )
+                } else {
                     Surface(
-                        color = if (hasWebSocket) {
-                            MaterialTheme.colorScheme.secondaryContainer
+                        color = if (room.roomType == "direct") {
+                            MaterialTheme.colorScheme.tertiaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant
+                            MaterialTheme.colorScheme.primaryContainer
                         },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
+                        modifier = Modifier.size(50.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (hasWebSocket) Icons.Default.Bolt else Icons.Default.CloudQueue,
-                                contentDescription = null,
-                                modifier = Modifier.size(11.dp),
-                                tint = if (hasWebSocket) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                imageVector = when {
+                                    room.roomType == "direct" -> Icons.Default.Person
+                                    room.visibility == "public" -> Icons.Default.Public
+                                    else -> Icons.Default.Group
                                 },
-                            )
-                            Text(
-                                text = if (hasWebSocket) "WS" else "Live",
-                                style = MaterialTheme.typography.labelSmall,
+                                contentDescription = null,
+                                tint = if (room.roomType == "direct") {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
                             )
                         }
                     }
                 }
 
-                val preview = if (room.lastMessageText.isNotBlank()) {
-                    if (room.lastMessageSenderName.isNotBlank()) {
-                        "${room.lastMessageSenderName}: ${room.lastMessageText}"
-                    } else {
-                        room.lastMessageText
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = room.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (hasWebSocket) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(10.dp),
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                    Text(
+                                        text = "WS",
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
+                        if (isPinned) {
+                            Icon(
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = stringResource(R.string.cd_pin_chat),
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (isMuted) {
+                            Icon(
+                                imageVector = Icons.Default.NotificationsOff,
+                                contentDescription = stringResource(R.string.cd_mute_chat),
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                } else {
-                    room.description.ifBlank { "No messages yet — say hello!" }
-                }
-                Text(
-                    text = preview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
 
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = formatTimestamp(room.lastMessageAt ?: room.updatedAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "${room.memberUids.size} members",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (sentByMe && room.lastMessageText.isNotBlank()) {
+                            Icon(
+                                imageVector = Icons.Default.DoneAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.secondary,
+                            )
+                        }
+                        val preview = if (room.lastMessageText.isNotBlank()) {
+                            when {
+                                sentByMe -> room.lastMessageText
+                                room.roomType == "direct" -> room.lastMessageText
+                                room.lastMessageSenderName.isNotBlank() -> "${room.lastMessageSenderName}: ${room.lastMessageText}"
+                                else -> room.lastMessageText
+                            }
+                        } else {
+                            room.description.ifBlank { "Tap to start chatting" }
+                        }
+                        Text(
+                            text = preview,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isUnread) FontWeight.Medium else FontWeight.Normal,
+                            color = if (isUnread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = formatTimestamp(room.lastMessageAt ?: room.updatedAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isUnread) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (isUnread) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                text = if (unreadCount > 99) "99+" else unreadCount.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else if (isArchived) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = "Archived",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (room.roomType == "direct") "DM" else "${room.memberUids.size} members",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        DropdownMenu(
+            expanded = showContextMenu,
+            onDismissRequest = { showContextMenu = false },
+        ) {
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                text = { Text(if (isPinned) "Unpin Chat" else "Pin Chat") },
+                onClick = {
+                    showContextMenu = false
+                    onTogglePin()
+                },
+            )
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                        contentDescription = null,
+                    )
+                },
+                text = { Text(if (isMuted) "Unmute Notifications" else "Mute Notifications") },
+                onClick = {
+                    showContextMenu = false
+                    onToggleMute()
+                },
+            )
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                        contentDescription = null,
+                    )
+                },
+                text = { Text(if (isArchived) "Unarchive Chat" else "Archive Chat") },
+                onClick = {
+                    showContextMenu = false
+                    onToggleArchive()
+                },
+            )
+            if (isUnread) {
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Default.MarkChatRead, contentDescription = null) },
+                    text = { Text("Mark as Read") },
+                    onClick = {
+                        showContextMenu = false
+                        onMarkRead()
+                    },
                 )
             }
         }
@@ -1198,7 +1984,7 @@ private fun DiscoverTabContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "People on Chatbot",
+                    text = "People on Chatting Bot",
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1287,6 +2073,7 @@ private fun DiscoverTabContent(
                                     size = 46.dp,
                                     status = user.status,
                                     photoUrl = user.photoUrl,
+                                    avatarBase64 = user.avatarBase64,
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(user.displayName, style = MaterialTheme.typography.titleMedium)
@@ -1343,6 +2130,7 @@ private fun DiscoverTabContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileTabContent(
     profile: UserProfile,
@@ -1351,12 +2139,15 @@ private fun ProfileTabContent(
     themeMode: AppThemeMode,
     tonePreferences: TonePreferences,
     onStatusChange: (AvailabilityStatus) -> Unit,
-    onDiscoverableChange: (Boolean) -> Unit,
+    onVerifyPhoneClick: () -> Unit,
+    onUpdatePrivacySettings: (discoverable: Boolean, showOnlineStatus: Boolean, readReceiptsEnabled: Boolean) -> Unit,
+    onOpenBlockedContacts: () -> Unit,
     onEditProfileClick: () -> Unit,
     onShareMyLinkClick: () -> Unit,
     onOpenSimOptimizer: () -> Unit,
     onOpenApkShare: () -> Unit,
     onOpenCallHistory: () -> Unit,
+    onOpenAudioDiagnostics: () -> Unit,
     onOpenToneSettings: () -> Unit,
     onPreviewCallTone: () -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
@@ -1408,6 +2199,7 @@ private fun ProfileTabContent(
                             size = 72.dp,
                             status = profile.status,
                             photoUrl = profile.photoUrl,
+                            avatarBase64 = profile.avatarBase64,
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
@@ -1469,6 +2261,49 @@ private fun ProfileTabContent(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (profile.phoneVerified) Icons.Default.CheckCircle else Icons.Default.Phone,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (profile.phoneVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = if (profile.phoneNumber.isNotBlank()) {
+                                        "${profile.phoneNumber} · ${if (profile.phoneVerified) "OTP Verified" else "Unverified"}"
+                                    } else {
+                                        "No phone number linked"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (!profile.phoneVerified) {
+                                TextButton(
+                                    onClick = onVerifyPhoneClick,
+                                    modifier = Modifier.testTag("profile_verify_phone_button"),
+                                ) {
+                                    Text(if (profile.phoneNumber.isBlank()) "Add Phone" else "Verify OTP")
+                                }
                             }
                         }
                     }
@@ -1575,6 +2410,18 @@ private fun ProfileTabContent(
                         Text("Calls")
                     }
                 }
+                OutlinedButton(
+                    onClick = onOpenAudioDiagnostics,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("profile_audio_diag_button"),
+                ) {
+                    Icon(Icons.Default.GraphicEq, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Test Mic Clarity, Receiver & Speaker")
+                }
             }
         }
 
@@ -1597,7 +2444,7 @@ private fun ProfileTabContent(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
                     )
-                    Text("Download & Share Chatbot APK", style = MaterialTheme.typography.titleMedium)
+                    Text("Download & Share Chatting Bot APK", style = MaterialTheme.typography.titleMedium)
                 }
                 Text(
                     text = "${apkInfo.fileName} (${apkInfo.formattedSize}) — Save the app installer or share it directly with friends.",
@@ -1717,7 +2564,10 @@ private fun ProfileTabContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Quick Availability", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     AvailabilityStatus.entries.forEach { option ->
                         FilterChip(
                             selected = profile.status == option.label,
@@ -1731,33 +2581,115 @@ private fun ProfileTabContent(
             }
         }
 
-        // Directory Visibility Toggle
+        // Privacy & Security Card
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Directory Visibility", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Show your @handle and status in Discover so others can start a DM.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(stringResource(R.string.privacy_settings_title), style = MaterialTheme.typography.titleMedium)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Directory Visibility", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Show your @handle and status in Discover so others can start a DM.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = profile.discoverable,
+                        enabled = !isSaving,
+                        onCheckedChange = { next ->
+                            onUpdatePrivacySettings(next, profile.showOnlineStatus, profile.readReceiptsEnabled)
+                        },
+                        modifier = Modifier.testTag("profile_discoverable_switch"),
                     )
                 }
-                Switch(
-                    checked = profile.discoverable,
-                    enabled = !isSaving,
-                    onCheckedChange = onDiscoverableChange,
-                    modifier = Modifier.testTag("profile_discoverable_switch"),
-                )
+
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Show Online Status", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Share live online presence dot with contacts.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = profile.showOnlineStatus,
+                        enabled = !isSaving,
+                        onCheckedChange = { next ->
+                            onUpdatePrivacySettings(profile.discoverable, next, profile.readReceiptsEnabled)
+                        },
+                        modifier = Modifier.testTag("privacy_show_online_switch"),
+                    )
+                }
+
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Read Receipts", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Send blue ticks when you read messages.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = profile.readReceiptsEnabled,
+                        enabled = !isSaving,
+                        onCheckedChange = { next ->
+                            onUpdatePrivacySettings(profile.discoverable, profile.showOnlineStatus, next)
+                        },
+                        modifier = Modifier.testTag("privacy_read_receipts_switch"),
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenBlockedContacts,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_blocked_contacts_button"),
+                ) {
+                    Icon(Icons.Default.Block, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Blocked Contacts (${profile.blockedUids.size})")
+                }
             }
         }
 
@@ -1802,110 +2734,10 @@ private fun ErrorStateBanner(message: String) {
 }
 
 @Composable
-private fun CreateChannelDialog(
-    onDismiss: () -> Unit,
-    onCreate: (title: String, description: String, visibility: String, wsEndpoint: String?) -> Unit,
-) {
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var isPublic by remember { mutableStateOf(true) }
-    var wsEndpoint by remember { mutableStateOf("") }
-    var errorText by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New Chat Channel") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { if (it.length <= 60) title = it },
-                    label = { Text("Channel Name") },
-                    placeholder = { Text("e.g. Design Lounge") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("new_channel_title"),
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { if (it.length <= 160) description = it },
-                    label = { Text("Topic / Description") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Public Channel", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            if (isPublic) "Anyone on Chatbot can discover & join" else "Private invite-only room",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = isPublic, onCheckedChange = { isPublic = it })
-                }
-                OutlinedTextField(
-                    value = wsEndpoint,
-                    onValueChange = { if (it.length <= 250) wsEndpoint = it },
-                    label = { Text("WebSocket Relay URL (optional)") },
-                    placeholder = { Text("wss://echo.websocket.org") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (errorText != null) {
-                    Text(
-                        text = errorText.orEmpty(),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmedTitle = title.trim()
-                    val trimmedWs = wsEndpoint.trim()
-                    when {
-                        trimmedTitle.isEmpty() -> errorText = "Enter a channel name."
-                        trimmedWs.isNotEmpty() && !trimmedWs.startsWith("ws://") && !trimmedWs.startsWith("wss://") -> {
-                            errorText = "WebSocket URL must start with ws:// or wss://"
-                        }
-                        else -> {
-                            onCreate(
-                                trimmedTitle,
-                                description.trim(),
-                                if (isPublic) "public" else "private",
-                                trimmedWs.ifBlank { null },
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.testTag("confirm_create_channel_button"),
-            ) {
-                Text("Create")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        },
-    )
-}
-
-@Composable
 private fun EditProfileDialog(
     profile: UserProfile,
     isSaving: Boolean,
+    onEncodeAvatar: (Uri, (String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onSave: (
         displayName: String,
@@ -1914,14 +2746,29 @@ private fun EditProfileDialog(
         status: AvailabilityStatus,
         avatarColorHex: String,
         discoverable: Boolean,
+        avatarBase64: String?,
+        phoneNumber: String?,
+        phoneVerified: Boolean?,
     ) -> Unit,
 ) {
     var displayName by remember { mutableStateOf(profile.displayName) }
     var handle by remember { mutableStateOf(profile.handle) }
+    var phoneNumber by remember { mutableStateOf(profile.phoneNumber) }
     var bio by remember { mutableStateOf(profile.bio) }
     var status by remember { mutableStateOf(AvailabilityStatus.fromLabel(profile.status)) }
     var colorHex by remember { mutableStateOf(profile.avatarColorHex) }
+    var avatarBase64 by remember { mutableStateOf(profile.avatarBase64) }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    val pickAvatarLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onEncodeAvatar(uri) { encoded ->
+                avatarBase64 = encoded
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1931,6 +2778,35 @@ private fun EditProfileDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    UserAvatar(
+                        displayName = displayName.ifBlank { "?" },
+                        avatarColorHex = colorHex,
+                        size = 56.dp,
+                        status = status.label,
+                        photoUrl = profile.photoUrl,
+                        avatarBase64 = avatarBase64,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            pickAvatarLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.testTag("edit_profile_photo_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoCamera,
+                            contentDescription = stringResource(R.string.cd_change_profile_photo),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (avatarBase64 == null) "Upload Photo" else "Change Photo")
+                    }
+                }
                 OutlinedTextField(
                     value = displayName,
                     onValueChange = { if (it.length <= 50) displayName = it },
@@ -1950,6 +2826,17 @@ private fun EditProfileDialog(
                     prefix = { Text("@") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = phoneNumber,
+                    onValueChange = { if (it.length <= 24) phoneNumber = it },
+                    label = { Text("Phone Number (private)") },
+                    placeholder = { Text("+1 555 234 5678") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_profile_phone_input"),
                 )
                 OutlinedTextField(
                     value = bio,
@@ -2001,10 +2888,22 @@ private fun EditProfileDialog(
                 onClick = {
                     val cleanName = displayName.trim()
                     val cleanHandle = handle.trim().lowercase()
+                    val cleanPhone = ContactIntentHelper.sanitizePhoneNumber(phoneNumber)
+                    val stillVerified = profile.phoneVerified && cleanPhone == ContactIntentHelper.sanitizePhoneNumber(profile.phoneNumber) && cleanPhone.isNotBlank()
                     when {
                         cleanName.isEmpty() -> errorText = "Display name is required."
                         cleanHandle.length < 3 -> errorText = "Handle must be at least 3 characters."
-                        else -> onSave(cleanName, cleanHandle, bio.trim(), status, colorHex, profile.discoverable)
+                        else -> onSave(
+                            cleanName,
+                            cleanHandle,
+                            bio.trim(),
+                            status,
+                            colorHex,
+                            profile.discoverable,
+                            avatarBase64,
+                            cleanPhone,
+                            stillVerified,
+                        )
                     }
                 },
                 modifier = Modifier.testTag("save_profile_dialog_button"),

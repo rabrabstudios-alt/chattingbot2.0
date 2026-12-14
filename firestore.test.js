@@ -1033,6 +1033,320 @@ test("Call VideoFrames: participant publish/update/read allowed, UID spoofing an
   );
 });
 
+// --- 11. WHATSAPP FEATURES: READ RECEIPTS, LOCATION/CONTACT CARDS & GROUPS ---
 
+test("WhatsApp features: readBy receipts, location/contact messages, and multi-member group creation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const now = pastDate(5000);
 
+  // Alice creates a multi-member group with Bob
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("group_wa_1").set({
+      title: "Weekend Crew",
+      description: "Planning trip",
+      roomType: "channel",
+      visibility: "private",
+      ownerId: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      lastMessageText: "",
+      lastMessageSenderName: "",
+      lastMessageSenderId: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice sends a location message & Bob sends a contact card
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("group_wa_1").collection("messages").doc("msg_loc").set({
+      roomId: "group_wa_1",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      senderHandle: "alice_dev",
+      senderAvatarColor: "#0FA968",
+      text: "Meet me here",
+      messageType: "location",
+      locationLat: 37.7749,
+      locationLng: -122.4194,
+      locationLabel: "San Francisco Ferry Building",
+      forwarded: true,
+      readBy: { [ALICE_UID]: true },
+      transport: "cloud",
+      edited: false,
+      roomVisibility: "private",
+      memberUids: [ALICE_UID, BOB_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("group_wa_1").collection("messages").doc("msg_contact").set({
+      roomId: "group_wa_1",
+      senderId: BOB_UID,
+      senderName: "Bob",
+      senderHandle: "bob_dev",
+      senderAvatarColor: "#0284C7",
+      text: "",
+      messageType: "contact",
+      contactName: "Maya Patel",
+      contactPhone: "+1 555 014 8920",
+      readBy: { [BOB_UID]: true },
+      transport: "cloud",
+      edited: false,
+      roomVisibility: "private",
+      memberUids: [ALICE_UID, BOB_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject invalid location missing coordinates
+  await assertFails(
+    aliceDb.collection("rooms").doc("group_wa_1").collection("messages").doc("msg_bad_loc").set({
+      roomId: "group_wa_1",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      senderHandle: "alice_dev",
+      senderAvatarColor: "#0FA968",
+      text: "Bad location",
+      messageType: "location",
+      transport: "cloud",
+      edited: false,
+      roomVisibility: "private",
+      memberUids: [ALICE_UID, BOB_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob marks Alice's message as read using his own UID key
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("group_wa_1").collection("messages").doc("msg_loc").update({
+      [`readBy.${BOB_UID}`]: true,
+    })
+  );
+
+  // Bob CANNOT spoof Charlie's read receipt or set readBy[BOB] = false
+  await assertFails(
+    bobDb.collection("rooms").doc("group_wa_1").collection("messages").doc("msg_loc").update({
+      [`readBy.${CHARLIE_UID}`]: true,
+    })
+  );
+  await assertFails(
+    charlieDb.collection("rooms").doc("group_wa_1").collection("messages").doc("msg_loc").update({
+      [`readBy.${CHARLIE_UID}`]: true,
+    })
+  );
+
+  // Owner Alice can add Charlie to the group
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("group_wa_1").update({
+      memberUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      updatedAt: pastDate(500),
+    })
+  );
+});
+
+// --- 12. GROUP ADMIN CONTROLS, DOCUMENT ATTACHMENTS, PRIVACY & CALL DURATION ---
+
+test("WhatsApp Pro: document sharing, adminsOnly enforcement, admin promotion/removal, privacy & call duration", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const now = pastDate(5000);
+
+  // Alice rejects PII leak into /user_profiles
+  await assertFails(
+    aliceDb.collection("user_profiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      handle: "alice_dev",
+      phoneNumber: "+15550001111",
+      bio: "Leaking PII",
+      status: "Offline",
+      avatarColorHex: "#0FA968",
+      discoverable: true,
+      updatedAt: now,
+    })
+  );
+
+  // Alice saves phone + privacy prefs on private /users doc and Offline status on /user_profiles
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      handle: "alice_dev",
+      email: "alice@example.com",
+      phoneNumber: "+15550001111",
+      phoneVerified: true,
+      bio: "Hello",
+      status: "Offline",
+      avatarColorHex: "#0FA968",
+      showOnlineStatus: false,
+      readReceiptsEnabled: true,
+      blockedUids: [CHARLIE_UID],
+      discoverable: true,
+      onboardingCompleted: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("user_profiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      handle: "alice_dev",
+      bio: "Hello",
+      status: "Offline",
+      avatarColorHex: "#0FA968",
+      discoverable: true,
+      updatedAt: now,
+    })
+  );
+
+  // Alice creates a managed group with Bob and Charlie
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("group_admins").set({
+      title: "Engineering",
+      description: "Core discussion",
+      roomType: "channel",
+      visibility: "private",
+      ownerId: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      adminUids: [ALICE_UID],
+      adminsOnly: false,
+      messageCount: 0,
+      lastMessageText: "",
+      lastMessageSenderName: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Non-admin Bob CANNOT enable adminsOnly or promote himself
+  await assertFails(
+    bobDb.collection("rooms").doc("group_admins").update({
+      adminsOnly: true,
+      updatedAt: pastDate(2000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("group_admins").update({
+      adminUids: [ALICE_UID, BOB_UID],
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Non-admin Bob CANNOT remove Charlie
+  await assertFails(
+    bobDb.collection("rooms").doc("group_admins").update({
+      memberUids: [ALICE_UID, BOB_UID],
+      updatedAt: pastDate(1900),
+    })
+  );
+
+  // Alice enables adminsOnly and promotes Bob to admin
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("group_admins").update({
+      adminsOnly: true,
+      adminUids: [ALICE_UID, BOB_UID],
+      updatedAt: pastDate(1800),
+    })
+  );
+
+  // Non-admin Charlie CANNOT post when adminsOnly == true
+  await assertFails(
+    charlieDb.collection("rooms").doc("group_admins").collection("messages").doc("msg_charlie_blocked").set({
+      roomId: "group_admins",
+      senderId: CHARLIE_UID,
+      senderName: "Charlie",
+      senderHandle: "charlie_dev",
+      senderAvatarColor: "#0284C7",
+      text: "Let me talk",
+      messageType: "text",
+      transport: "cloud",
+      edited: false,
+      roomVisibility: "private",
+      memberUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Admin Bob CAN send a document attachment even when adminsOnly == true
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("group_admins").collection("messages").doc("msg_doc").set({
+      roomId: "group_admins",
+      senderId: BOB_UID,
+      senderName: "Bob",
+      senderHandle: "bob_dev",
+      senderAvatarColor: "#0284C7",
+      text: "Spec PDF",
+      messageType: "document",
+      documentBase64: "JVBERi0xLjQK",
+      documentName: "architecture_spec.pdf",
+      documentMimeType: "application/pdf",
+      documentSizeBytes: 1024,
+      transport: "cloud",
+      edited: false,
+      roomVisibility: "private",
+      memberUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject document attachment missing documentName or documentBase64
+  await assertFails(
+    bobDb.collection("rooms").doc("group_admins").collection("messages").doc("msg_bad_doc").set({
+      roomId: "group_admins",
+      senderId: BOB_UID,
+      senderName: "Bob",
+      senderHandle: "bob_dev",
+      senderAvatarColor: "#0284C7",
+      text: "Broken doc",
+      messageType: "document",
+      documentName: "",
+      transport: "cloud",
+      edited: false,
+      roomVisibility: "private",
+      memberUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Call duration update succeeds on ending call
+  await assertSucceeds(
+    aliceDb.collection("calls").doc("call_dur_1").set({
+      callerId: ALICE_UID,
+      callerName: "Alice",
+      callerHandle: "alice_dev",
+      callerAvatarColor: "#0FA968",
+      calleeId: BOB_UID,
+      calleeName: "Bob",
+      calleeHandle: "bob_dev",
+      calleeAvatarColor: "#0284C7",
+      participantUids: [ALICE_UID, BOB_UID],
+      callType: "audio",
+      status: "ringing",
+      callerVideoEnabled: false,
+      calleeVideoEnabled: false,
+      callerMuted: false,
+      calleeMuted: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("calls").doc("call_dur_1").update({
+      status: "ended",
+      durationSeconds: 135,
+      updatedAt: pastDate(500),
+    })
+  );
+});
 

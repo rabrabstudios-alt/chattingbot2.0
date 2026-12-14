@@ -79,6 +79,7 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.ImageEncoder
 import com.example.data.VideoMediaHelper
+import com.example.model.PublicUserProfile
 import com.example.model.StatusStory
 import com.example.model.UserProfile
 import com.example.ui.theme.AvatarPalette
@@ -131,6 +132,7 @@ fun StatusStoriesStrip(
                             avatarColorHex = myProfile.avatarColorHex,
                             size = 56.dp,
                             photoUrl = myProfile.photoUrl,
+                            avatarBase64 = myProfile.avatarBase64,
                         )
                         Surface(
                             color = MaterialTheme.colorScheme.primary,
@@ -451,10 +453,14 @@ fun CreateStatusDialog(
 fun StatusViewerDialog(
     story: StatusStory,
     currentUserId: String,
+    discoverableUsers: List<PublicUserProfile> = emptyList(),
+    myProfile: UserProfile? = null,
     onMarkViewed: (StatusStory) -> Unit,
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var showViewersList by remember { mutableStateOf(false) }
+
     LaunchedEffect(story.id) {
         onMarkViewed(story)
     }
@@ -586,6 +592,11 @@ fun StatusViewerDialog(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showViewersList = true }
+                        .padding(vertical = 4.dp, horizontal = 6.dp)
+                        .testTag("status_viewers_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Visibility,
@@ -594,12 +605,91 @@ fun StatusViewerDialog(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Seen by ${story.viewerIds.size}",
+                        text = if (story.viewerIds.isEmpty()) "No views yet" else "Seen by ${story.viewerIds.size} · Tap to view",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = Color.White.copy(alpha = 0.9f),
                     )
                 }
             }
         }
+    }
+
+    if (showViewersList) {
+        val userMap = remember(discoverableUsers, myProfile) {
+            buildMap {
+                discoverableUsers.forEach { put(it.userId, it) }
+                myProfile?.let {
+                    put(
+                        it.userId,
+                        PublicUserProfile(
+                            userId = it.userId,
+                            displayName = it.displayName,
+                            handle = it.handle,
+                            avatarColorHex = it.avatarColorHex,
+                            photoUrl = it.photoUrl,
+                            avatarBase64 = it.avatarBase64,
+                        )
+                    )
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showViewersList = false },
+            title = { Text("Viewed by ${story.viewerIds.size}") },
+            text = {
+                if (story.viewerIds.isEmpty()) {
+                    Text(
+                        text = "Nobody has viewed this status update yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        story.viewerIds.forEach { viewerId ->
+                            val person = userMap[viewerId]
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                UserAvatar(
+                                    displayName = person?.displayName ?: "Member",
+                                    avatarColorHex = person?.avatarColorHex ?: "#0FA968",
+                                    size = 38.dp,
+                                    photoUrl = person?.photoUrl,
+                                    avatarBase64 = person?.avatarBase64,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (viewerId == currentUserId) {
+                                            "You"
+                                        } else {
+                                            person?.displayName ?: "Member (${viewerId.take(6)})"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    if (person?.handle?.isNotBlank() == true) {
+                                        Text(
+                                            text = "@${person.handle}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showViewersList = false }) {
+                    Text("Close")
+                }
+            },
+        )
     }
 }

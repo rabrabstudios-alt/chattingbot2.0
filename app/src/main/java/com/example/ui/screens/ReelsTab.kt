@@ -64,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,6 +94,7 @@ import com.example.model.UserProfile
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.VideoPlayerView
 import com.example.ui.components.formatTimestamp
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -121,6 +123,7 @@ fun ReelsTabContent(
     onCrossPostToReel: (InstagramMediaPost) -> Unit,
     onCrossPostToStatus: (InstagramMediaPost) -> Unit,
     onShowMessage: (String) -> Unit,
+    onSuggestReelCaption: (suspend (String) -> Result<String>)? = null,
 ) {
     val context = LocalContext.current
     var subTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Reels Feed, 1 = My Instagram
@@ -243,7 +246,7 @@ fun ReelsTabContent(
                                     onLike = { onToggleLike(reel) },
                                     onShare = {
                                         val shareBody = buildString {
-                                            append("${reel.authorName} (@${reel.authorHandle}) shared a Reel on Chatbot")
+                                            append("${reel.authorName} (@${reel.authorHandle}) shared a Reel on Chatting Bot")
                                             if (reel.caption.isNotBlank()) append(": \"${reel.caption}\"")
                                             if (!reel.videoUrl.isNullOrBlank()) append("\n${reel.videoUrl}")
                                         }
@@ -254,6 +257,10 @@ fun ReelsTabContent(
                                         ).onFailure {
                                             onShowMessage(it.message ?: "Unable to share reel")
                                         }
+                                    },
+                                    onOpenInstagramUrl = { url ->
+                                        InstagramApiClient.openInstagramUrl(context, url)
+                                            .onFailure { onShowMessage(it.message ?: "Unable to open Instagram Reel") }
                                     },
                                     onDelete = { onDeleteReel(reel.id) },
                                 )
@@ -300,6 +307,7 @@ fun ReelsTabContent(
             onPublishUrl = { url, caption, audio ->
                 onPublishUrlReel(url, caption, audio)
             },
+            onSuggestReelCaption = onSuggestReelCaption,
             onShowMessage = onShowMessage,
             onDismiss = { showUploadDialog = false },
         )
@@ -314,6 +322,13 @@ fun ReelsTabContent(
                 onConnectInstagram(token, handle, auto)
                 showConnectIgDialog = false
             },
+            onPublishPublicReelUrl = { url, caption, audioLabel ->
+                onPublishUrlReel(url, caption, audioLabel)
+                showConnectIgDialog = false
+                subTab = 0
+            },
+            onSuggestReelCaption = onSuggestReelCaption,
+            onShowMessage = onShowMessage,
             onDismiss = { showConnectIgDialog = false },
         )
     }
@@ -325,6 +340,7 @@ private fun ReelFeedCard(
     currentUserId: String,
     onLike: () -> Unit,
     onShare: () -> Unit,
+    onOpenInstagramUrl: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
     val isLiked = reel.likedBy[currentUserId] == true
@@ -386,19 +402,79 @@ private fun ReelFeedCard(
                 }
             }
 
-            VideoPlayerView(
-                cacheKey = "reel_${reel.id}",
-                videoBase64 = reel.videoBase64,
-                videoUrl = reel.videoUrl,
-                thumbnailBase64 = reel.thumbnailBase64,
-                thumbnailUrl = reel.thumbnailUrl,
-                durationMs = reel.durationMs,
-                autoPlay = false,
-                loop = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp),
-            )
+            val remoteUrl = reel.videoUrl.orEmpty()
+            val isInstagramWebLink = reel.videoBase64.isNullOrBlank() &&
+                remoteUrl.contains("instagram.com", ignoreCase = true) &&
+                !remoteUrl.contains(".mp4", ignoreCase = true) &&
+                !remoteUrl.contains("cdninstagram", ignoreCase = true) &&
+                !remoteUrl.contains("fbcdn", ignoreCase = true)
+
+            if (isInstagramWebLink) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFFF58529),
+                                    Color(0xFFDD2A7B),
+                                    Color(0xFF8134AF),
+                                )
+                            )
+                        )
+                        .padding(18.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color.White)
+                            Text(
+                                text = "Public Instagram Reel",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                        }
+                        Text(
+                            text = remoteUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.88f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Button(
+                            onClick = { onOpenInstagramUrl(remoteUrl) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Watch Reel on Instagram")
+                        }
+                    }
+                }
+            } else {
+                VideoPlayerView(
+                    cacheKey = "reel_${reel.id}",
+                    videoBase64 = reel.videoBase64,
+                    videoUrl = reel.videoUrl,
+                    thumbnailBase64 = reel.thumbnailBase64,
+                    thumbnailUrl = reel.thumbnailUrl,
+                    durationMs = reel.durationMs,
+                    autoPlay = false,
+                    loop = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp),
+                )
+            }
 
             if (reel.caption.isNotBlank()) {
                 Text(
@@ -520,7 +596,7 @@ private fun InstagramAccountTabContent(
                                 } else if (igHasToken) {
                                     "Connected · tap Sync Now to refresh posts"
                                 } else {
-                                    "Connect your Instagram Graph API token for auto-updating posts"
+                                    "Connect via Guided Graph API Token Sync or share public Instagram Reel links."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -588,11 +664,11 @@ private fun InstagramAccountTabContent(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (igHasToken) "Sync Now" else "Connect Account")
+                            Text(if (igHasToken) "Sync Now" else "Connect / Add Reel Link")
                         }
                         if (igHasToken || igSavedHandle.isNotBlank()) {
                             OutlinedButton(onClick = onOpenConnectDialog) {
-                                Text("Token")
+                                Text("Setup")
                             }
                         }
                     }
@@ -707,15 +783,18 @@ private fun UploadReelDialog(
     isUploading: Boolean,
     onUploadVideo: (uri: Uri, caption: String, audioLabel: String) -> Unit,
     onPublishUrl: (url: String, caption: String, audioLabel: String) -> Unit,
+    onSuggestReelCaption: (suspend (String) -> Result<String>)?,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var caption by rememberSaveable { mutableStateOf("") }
     var audioLabel by rememberSaveable { mutableStateOf("Original Audio") }
     var videoUrl by rememberSaveable { mutableStateOf("") }
     var useUrlMode by rememberSaveable { mutableStateOf(false) }
     var pendingCaptureUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var isGeneratingCaption by remember { mutableStateOf(false) }
 
     val recordVideoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -772,7 +851,7 @@ private fun UploadReelDialog(
                     FilterChip(
                         selected = useUrlMode,
                         onClick = { useUrlMode = true },
-                        label = { Text("HTTPS Video URL") },
+                        label = { Text("Reel / HTTPS URL") },
                     )
                 }
 
@@ -786,6 +865,36 @@ private fun UploadReelDialog(
                         .testTag("upload_reel_caption_input"),
                 )
 
+                if (onSuggestReelCaption != null) {
+                    FilledTonalButton(
+                        enabled = !isGeneratingCaption && !isUploading,
+                        onClick = {
+                            isGeneratingCaption = true
+                            scope.launch {
+                                val res = onSuggestReelCaption(caption)
+                                isGeneratingCaption = false
+                                res.onSuccess { generated ->
+                                    if (generated.isNotBlank()) caption = generated.take(500)
+                                }.onFailure { err ->
+                                    onShowMessage(err.localizedMessage ?: "AI caption helper unavailable")
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("ai_polish_reel_caption_button"),
+                    ) {
+                        if (isGeneratingCaption) {
+                            CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Writing AI caption...")
+                        } else {
+                            Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Polish Caption with Gemini AI")
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = audioLabel,
                     onValueChange = { if (it.length <= 80) audioLabel = it },
@@ -798,8 +907,8 @@ private fun UploadReelDialog(
                     OutlinedTextField(
                         value = videoUrl,
                         onValueChange = { if (it.length <= 1000) videoUrl = it },
-                        label = { Text("Direct Video URL (https://...)") },
-                        placeholder = { Text("https://.../reel.mp4") },
+                        label = { Text("Instagram Reel or Video URL") },
+                        placeholder = { Text("https://www.instagram.com/reel/... or .mp4") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -874,60 +983,167 @@ private fun ConnectInstagramDialog(
     initialAutoUpdate: Boolean,
     isSyncing: Boolean,
     onConnect: (token: String, handleHint: String, autoUpdate: Boolean) -> Unit,
+    onPublishPublicReelUrl: (url: String, caption: String, audioLabel: String) -> Unit,
+    onSuggestReelCaption: (suspend (String) -> Result<String>)?,
+    onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    var usePublicLinkMode by rememberSaveable { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
     var handleHint by remember { mutableStateOf(initialHandle) }
     var autoUpdate by remember { mutableStateOf(initialAutoUpdate) }
 
+    var publicReelUrl by rememberSaveable { mutableStateOf("") }
+    var publicCaption by rememberSaveable { mutableStateOf("") }
+    var isGeneratingCaption by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Connect Instagram Account") },
+        title = { Text("Connect Instagram Reels") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "Paste your Instagram Graph API user access token (stored privately on this device only) to sync your live Instagram posts & reels.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = handleHint,
-                    onValueChange = { if (it.length <= 40) handleHint = it },
-                    label = { Text("Instagram Username (optional)") },
-                    prefix = { Text("@") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text("Instagram Access Token") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    maxLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("instagram_token_input"),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Auto-update every 60s", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = autoUpdate, onCheckedChange = { autoUpdate = it })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !usePublicLinkMode,
+                        onClick = { usePublicLinkMode = false },
+                        label = { Text("Guided Token Sync") },
+                        modifier = Modifier.testTag("ig_mode_guided_token"),
+                    )
+                    FilterChip(
+                        selected = usePublicLinkMode,
+                        onClick = { usePublicLinkMode = true },
+                        label = { Text("Public Reel Link") },
+                        modifier = Modifier.testTag("ig_mode_public_link"),
+                    )
+                }
+
+                if (!usePublicLinkMode) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "3-Step Creator / Business Sync Guide",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = "1. Switch Instagram to a Creator or Business account.\n" +
+                                    "2. Generate a User Access Token in Meta Graph API Explorer with user_profile & user_media.\n" +
+                                    "3. Paste your token below (stored locally on this phone only) for 60s auto-sync.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = handleHint,
+                        onValueChange = { if (it.length <= 40) handleHint = it },
+                        label = { Text("Instagram Username (optional)") },
+                        prefix = { Text("@") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        label = { Text("Instagram Graph API Token") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        maxLines = 2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("instagram_token_input"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Auto-update every 60s", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = autoUpdate, onCheckedChange = { autoUpdate = it })
+                    }
+                } else {
+                    Text(
+                        text = "No token needed! Paste any public Instagram Reel URL to share it into the Chatting Bot Reels feed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = publicReelUrl,
+                        onValueChange = { if (it.length <= 1000) publicReelUrl = it },
+                        label = { Text("Public Instagram Reel URL") },
+                        placeholder = { Text("https://www.instagram.com/reel/...") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("instagram_public_reel_input"),
+                    )
+                    OutlinedTextField(
+                        value = publicCaption,
+                        onValueChange = { if (it.length <= 500) publicCaption = it },
+                        label = { Text("Caption (optional)") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (onSuggestReelCaption != null) {
+                        FilledTonalButton(
+                            enabled = !isGeneratingCaption,
+                            onClick = {
+                                isGeneratingCaption = true
+                                scope.launch {
+                                    val res = onSuggestReelCaption(publicCaption)
+                                    isGeneratingCaption = false
+                                    res.onSuccess { generated ->
+                                        if (generated.isNotBlank()) publicCaption = generated.take(500)
+                                    }.onFailure { err ->
+                                        onShowMessage(err.localizedMessage ?: "AI caption helper unavailable")
+                                    }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isGeneratingCaption) "Writing AI caption..." else "Write Caption with AI")
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
-            Button(
-                enabled = token.isNotBlank() && !isSyncing,
-                onClick = { onConnect(token, handleHint, autoUpdate) },
-                modifier = Modifier.testTag("confirm_connect_instagram_button"),
-            ) {
-                Text("Connect & Sync")
+            if (!usePublicLinkMode) {
+                Button(
+                    enabled = token.isNotBlank() && !isSyncing,
+                    onClick = { onConnect(token, handleHint, autoUpdate) },
+                    modifier = Modifier.testTag("confirm_connect_instagram_button"),
+                ) {
+                    Text("Connect & Sync")
+                }
+            } else {
+                Button(
+                    enabled = publicReelUrl.trim().startsWith("https://"),
+                    onClick = {
+                        onPublishPublicReelUrl(
+                            publicReelUrl.trim(),
+                            publicCaption.trim().ifBlank { "Shared from Instagram Reels" },
+                            "Instagram Reel",
+                        )
+                    },
+                    modifier = Modifier.testTag("confirm_public_reel_link_button"),
+                ) {
+                    Text("Import Public Reel")
+                }
             }
         },
         dismissButton = {

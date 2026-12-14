@@ -468,7 +468,7 @@ fun AppApkShareDialog(
                 tint = MaterialTheme.colorScheme.primary,
             )
         },
-        title = { Text("Download & Share Chatbot APK") },
+        title = { Text("Download & Share Chatting Bot APK") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -504,7 +504,7 @@ fun AppApkShareDialog(
                 }
 
                 Text(
-                    text = "Save a copy of the Chatbot Android installer (.apk) directly to your Downloads folder or send the APK and invite link to friends.",
+                    text = "Save a copy of the Chatting Bot Android installer (.apk) directly to your Downloads folder or send the APK and invite link to friends.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -559,9 +559,9 @@ fun AppApkShareDialog(
                         val inviteMsg = ShareLinkHelper.buildProfileShareMessage(myProfile)
                         ShareLinkHelper.shareText(
                             context = context,
-                            chooserTitle = "Share Chatbot Invite Link",
+                            chooserTitle = "Share Chatting Bot Invite Link",
                             text = inviteMsg,
-                            subject = "Join me on Chatbot",
+                            subject = "Join me on Chatting Bot",
                         ).onFailure { err ->
                             onShowMessage(err.localizedMessage ?: "Unable to share link.")
                         }
@@ -574,7 +574,7 @@ fun AppApkShareDialog(
                 ) {
                     Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Share Chatbot Invite Link")
+                    Text("Share Chatting Bot Invite Link")
                 }
             }
         },
@@ -674,8 +674,16 @@ fun CallHistoryDialog(
                                             },
                                             modifier = Modifier.size(13.dp),
                                         )
+                                        val durationSuffix = if (call.status == "ended" && call.durationSeconds > 0L) {
+                                            val mins = call.durationSeconds / 60L
+                                            val secs = call.durationSeconds % 60L
+                                            val durStr = if (mins > 0L) "${mins}m ${secs}s" else "${secs}s"
+                                            " ($durStr)"
+                                        } else {
+                                            ""
+                                        }
                                         Text(
-                                            text = "${if (isVideo) "Video" else "Voice"} · ${call.status} · ${formatTimestamp(call.updatedAt ?: call.createdAt)}",
+                                            text = "${if (isVideo) "Video" else "Voice"} · ${call.status}$durationSuffix · ${formatTimestamp(call.updatedAt ?: call.createdAt)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,

@@ -1,6 +1,6 @@
 {
-  "name": "Chatbot",
-  "description": "Real-time chat, contacts, calls, SMS, and link-sharing application",
+  "name": "Chatting Bot",
+  "description": "Real-time Gemini AI assistant, guest chat, HD voice/video calls, contacts, status, and Instagram Reels sharing app",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

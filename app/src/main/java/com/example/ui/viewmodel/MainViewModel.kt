@@ -9,12 +9,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CallMediaStreamManager
 import com.example.data.ChatRepository
+import com.example.data.GeminiAiService
 import com.example.data.ImageEncoder
 import com.example.data.InstagramApiClient
 import com.example.data.SimNetworkManager
 import com.example.data.SoundAndToneManager
 import com.example.data.TonePreferences
 import com.example.data.VideoMediaHelper
+import com.example.data.sql.ChatRoomPrefEntity
+import com.example.data.sql.StarredMessageEntity
+import com.example.data.sql.StudioSqlRepository
 import com.example.model.AvailabilityStatus
 import com.example.model.CallSession
 import com.example.model.ChatRoom
@@ -36,6 +40,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -57,6 +62,8 @@ class MainViewModel(
     private val simNetworkManager: SimNetworkManager? = null,
     private val soundAndToneManager: SoundAndToneManager? = null,
     private val callMediaStreamManager: CallMediaStreamManager? = null,
+    private val geminiAiService: GeminiAiService? = null,
+    private val sqlRepository: StudioSqlRepository? = null,
 ) : ViewModel() {
 
     val myProfileState: StateFlow<UiState<UserProfile?>> =
@@ -93,11 +100,14 @@ class MainViewModel(
             .asUiState("Failed to load calls")
 
     val activeCall: StateFlow<CallSession?> =
-        callsHistoryState
-            .map { state ->
-                val list = (state as? UiState.Success)?.data.orEmpty()
-                list.firstOrNull { it.status == "ringing" || it.status == "active" }
+        combine(callsHistoryState, myProfileState) { state, profileState ->
+            val list = (state as? UiState.Success)?.data.orEmpty()
+            val blocked = (profileState as? UiState.Success)?.data?.blockedUids.orEmpty()
+            list.firstOrNull { call ->
+                (call.status == "ringing" || call.status == "active") &&
+                    !(call.status == "ringing" && call.callerId != currentUserId && call.callerId in blocked)
             }
+        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -144,6 +154,12 @@ class MainViewModel(
     val isSpeakerOn: StateFlow<Boolean> =
         callMediaStreamManager?.isSpeakerOn ?: MutableStateFlow(false).asStateFlow()
 
+    val voiceBoostEnabled: StateFlow<Boolean> =
+        callMediaStreamManager?.voiceBoostEnabled ?: MutableStateFlow(true).asStateFlow()
+
+    val activeAudioRouteLabel: StateFlow<String> =
+        callMediaStreamManager?.activeAudioRouteLabel ?: MutableStateFlow("Auto Receiver").asStateFlow()
+
     val useFrontCamera: StateFlow<Boolean> =
         callMediaStreamManager?.useFrontCamera ?: MutableStateFlow(true).asStateFlow()
 
@@ -153,14 +169,44 @@ class MainViewModel(
     val remoteAudioLevel: StateFlow<Float> =
         callMediaStreamManager?.remoteAudioLevel ?: MutableStateFlow(0f).asStateFlow()
 
+    val txPacketCount: StateFlow<Long> =
+        callMediaStreamManager?.txPacketCount ?: MutableStateFlow(0L).asStateFlow()
+
+    val rxPacketCount: StateFlow<Long> =
+        callMediaStreamManager?.rxPacketCount ?: MutableStateFlow(0L).asStateFlow()
+
     val remoteVideoBitmap: StateFlow<Bitmap?> =
         callMediaStreamManager?.remoteVideoBitmap ?: MutableStateFlow<Bitmap?>(null).asStateFlow()
+
+    val callQualitySummary: StateFlow<String> =
+        callMediaStreamManager?.callQualitySummary ?: MutableStateFlow("HD 720p · 16kHz").asStateFlow()
 
     val tonePreferences: StateFlow<TonePreferences> =
         soundAndToneManager?.preferences ?: MutableStateFlow(TonePreferences()).asStateFlow()
 
+    val roomPrefsMap: StateFlow<Map<String, ChatRoomPrefEntity>> =
+        (sqlRepository?.roomPrefs
+            ?.map { list -> list.associateBy { it.roomId } }
+            ?: kotlinx.coroutines.flow.flowOf(emptyMap()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyMap(),
+            )
+
+    val starredMessages: StateFlow<List<StarredMessageEntity>> =
+        (sqlRepository?.starredMessages
+            ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList(),
+            )
+
     private var igAutoSyncJob: Job? = null
     private var lastCallStateKey: String? = null
+    private var activeCallStartedAtMillis: Long? = null
+    private var activeCallTrackedId: String? = null
     private var roomsToneInitialized = false
     private val knownRoomTimestamps = mutableMapOf<String, Long>()
 
@@ -192,10 +238,16 @@ class MainViewModel(
                         }
                     }
                     "active" -> {
+                        if (activeCallTrackedId != call.id) {
+                            activeCallTrackedId = call.id
+                            activeCallStartedAtMillis = System.currentTimeMillis()
+                        }
                         soundAndToneManager?.stopAllCallTones()
                         callMediaStreamManager?.startOrUpdateActiveCall(call)
                     }
                     else -> {
+                        activeCallTrackedId = null
+                        activeCallStartedAtMillis = null
                         soundAndToneManager?.stopAllCallTones()
                         callMediaStreamManager?.stopCallMedia()
                     }
@@ -208,7 +260,10 @@ class MainViewModel(
         viewModelScope.launch {
             myRoomsState.collect { state ->
                 val rooms = (state as? UiState.Success)?.data ?: return@collect
-                val myName = (myProfileState.value as? UiState.Success)?.data?.displayName.orEmpty()
+                val profile = (myProfileState.value as? UiState.Success)?.data
+                val myName = profile?.displayName.orEmpty()
+                val blocked = profile?.blockedUids.orEmpty()
+                val tonePrefs = tonePreferences.value
                 if (!roomsToneInitialized) {
                     roomsToneInitialized = true
                     rooms.forEach { room ->
@@ -218,10 +273,18 @@ class MainViewModel(
                     return@collect
                 }
                 var shouldPlayTone = false
+                val prefs = roomPrefsMap.value
                 rooms.forEach { room ->
                     val ts = (room.lastMessageAt ?: room.updatedAt)?.seconds ?: 0L
                     val prevTs = knownRoomTimestamps[room.id] ?: 0L
-                    if (ts > prevTs &&
+                    val isMuted = prefs[room.id]?.muted == true
+                    val isGroup = room.roomType == "channel"
+                    val notifyAllowed = tonePrefs.notifyMessages && (!isGroup || tonePrefs.notifyGroups)
+                    val senderBlocked = room.lastMessageSenderId.isNotBlank() && room.lastMessageSenderId in blocked
+                    if (!isMuted &&
+                        notifyAllowed &&
+                        !senderBlocked &&
+                        ts > prevTs &&
                         room.lastMessageText.isNotBlank() &&
                         room.lastMessageSenderName.isNotBlank() &&
                         !room.lastMessageSenderName.equals(myName, ignoreCase = true)
@@ -257,6 +320,11 @@ class MainViewModel(
         avatarColorHex: String,
         discoverable: Boolean,
         photoUrl: String? = null,
+        avatarBase64: String? = null,
+        phoneNumber: String? = null,
+        phoneVerified: Boolean? = null,
+        showOnlineStatus: Boolean? = null,
+        readReceiptsEnabled: Boolean? = null,
         onSuccess: () -> Unit = {},
     ) {
         if (_isSavingProfile.value) return
@@ -270,6 +338,11 @@ class MainViewModel(
                 avatarColorHex = avatarColorHex,
                 discoverable = discoverable,
                 photoUrl = photoUrl,
+                avatarBase64 = avatarBase64,
+                phoneNumber = phoneNumber,
+                phoneVerified = phoneVerified,
+                showOnlineStatus = showOnlineStatus,
+                readReceiptsEnabled = readReceiptsEnabled,
             )
             _isSavingProfile.value = false
             result.onSuccess {
@@ -281,11 +354,81 @@ class MainViewModel(
         }
     }
 
+    fun encodeProfileAvatar(context: Context, uri: Uri, onEncoded: (String) -> Unit) {
+        viewModelScope.launch {
+            ImageEncoder.compressAndEncodePhoto(
+                context = context.applicationContext,
+                uri = uri,
+                dataSaver = true,
+            ).onSuccess { encoded ->
+                if (encoded.length <= 180_000) {
+                    onEncoded(encoded)
+                } else {
+                    _actionMessage.value = "Selected image is too large for an avatar."
+                }
+            }.onFailure { error ->
+                _actionMessage.value = error.localizedMessage ?: "Could not process profile photo"
+            }
+        }
+    }
+
+    fun updatePrivacySettings(
+        currentProfile: UserProfile,
+        discoverable: Boolean,
+        showOnlineStatus: Boolean,
+        readReceiptsEnabled: Boolean,
+    ) {
+        viewModelScope.launch {
+            repository.updatePrivacySettings(
+                currentProfile = currentProfile,
+                discoverable = discoverable,
+                showOnlineStatus = showOnlineStatus,
+                readReceiptsEnabled = readReceiptsEnabled,
+            ).onSuccess {
+                _actionMessage.value = "Privacy settings updated"
+            }.onFailure { error ->
+                _actionMessage.value = error.localizedMessage ?: "Could not update privacy settings"
+            }
+        }
+    }
+
+    fun toggleBlockUser(targetUid: String, block: Boolean) {
+        viewModelScope.launch {
+            repository.toggleBlockUser(targetUid, block)
+                .onSuccess {
+                    _actionMessage.value = if (block) "User blocked" else "User unblocked"
+                }
+                .onFailure { error ->
+                    _actionMessage.value = error.localizedMessage ?: "Could not update block list"
+                }
+        }
+    }
+
+    fun verifyPhoneNumber(phoneNumber: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updatePhoneVerification(phoneNumber, verified = true)
+                .onSuccess {
+                    _actionMessage.value = "Phone number verified"
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    _actionMessage.value = error.localizedMessage ?: "Could not verify phone number"
+                }
+        }
+    }
+
+    fun setDefaultWallpaper(wallpaperId: String) {
+        soundAndToneManager?.setDefaultWallpaperId(wallpaperId)
+        _actionMessage.value = "Default chat wallpaper updated"
+    }
+
     fun createChannel(
         title: String,
         description: String,
         visibility: String,
         wsEndpoint: String?,
+        memberUids: List<String> = emptyList(),
+        avatarBase64: String? = null,
         onCreated: (String) -> Unit,
     ) {
         viewModelScope.launch {
@@ -294,12 +437,48 @@ class MainViewModel(
                 description = description,
                 visibility = visibility,
                 wsEndpoint = wsEndpoint,
+                initialMemberUids = memberUids,
+                avatarBase64 = avatarBase64,
             )
             result.onSuccess { roomId ->
+                sqlRepository?.markRoomRead(roomId, messageCount = 0)
                 onCreated(roomId)
             }.onFailure { error ->
                 _actionMessage.value = error.localizedMessage ?: "Failed to create channel"
             }
+        }
+    }
+
+    fun toggleRoomPinned(roomId: String) {
+        viewModelScope.launch {
+            val pinned = sqlRepository?.toggleRoomPinned(roomId) ?: return@launch
+            _actionMessage.value = if (pinned) "Chat pinned to top" else "Chat unpinned"
+        }
+    }
+
+    fun toggleRoomMuted(roomId: String) {
+        viewModelScope.launch {
+            val muted = sqlRepository?.toggleRoomMuted(roomId) ?: return@launch
+            _actionMessage.value = if (muted) "Chat notifications muted" else "Chat notifications unmuted"
+        }
+    }
+
+    fun toggleRoomArchived(roomId: String) {
+        viewModelScope.launch {
+            val archived = sqlRepository?.toggleRoomArchived(roomId) ?: return@launch
+            _actionMessage.value = if (archived) "Chat archived" else "Chat restored from archive"
+        }
+    }
+
+    fun markRoomRead(roomId: String, messageCount: Int = 0) {
+        viewModelScope.launch {
+            sqlRepository?.markRoomRead(roomId, messageCount = messageCount)
+        }
+    }
+
+    fun removeStarredMessage(messageId: String) {
+        viewModelScope.launch {
+            sqlRepository?.removeStarredMessage(messageId)
         }
     }
 
@@ -400,7 +579,7 @@ class MainViewModel(
     ) {
         val target = com.example.data.ShareLinkHelper.parseSharedLink(rawInput)
         if (target == null) {
-            _actionMessage.value = "Enter a valid Chatbot link, phone number, or @handle."
+            _actionMessage.value = "Enter a valid Chatting Bot link, phone number, or @handle."
             return
         }
         viewModelScope.launch {
@@ -431,7 +610,7 @@ class MainViewModel(
                         ?: target.displayName
                         ?: target.handle?.let { "@$it" }
                         ?: target.phoneNumber
-                        ?: "Chatbot Contact"
+                        ?: "Chatting Bot Contact"
                     _resolvedPersonTarget.value = ResolvedPersonTarget(
                         displayName = bestName,
                         handle = matchedProfile?.handle ?: target.handle,
@@ -644,6 +823,22 @@ class MainViewModel(
         }
     }
 
+    suspend fun suggestReelCaption(draft: String): Result<String> {
+        val ai = geminiAiService ?: return Result.failure(IllegalStateException("Gemini AI is unavailable"))
+        return try {
+            val generated = ai.suggestReelCaption(draft) {}
+            if (generated.isBlank()) {
+                Result.failure(IllegalStateException("No caption generated. Try again."))
+            } else {
+                Result.success(generated)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     // --- Real-Time Calls ---
 
     fun startCall(
@@ -735,15 +930,27 @@ class MainViewModel(
 
     fun endCall(call: CallSession) {
         val nextStatus = if (call.status == "ringing" && call.calleeId == currentUserId) "declined" else "ended"
+        val elapsedSec = if (call.status == "active") {
+            val startMs = activeCallStartedAtMillis ?: call.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+            ((System.currentTimeMillis() - startMs) / 1000L).coerceAtLeast(1L)
+        } else {
+            0L
+        }
+        activeCallTrackedId = null
+        activeCallStartedAtMillis = null
         soundAndToneManager?.stopAllCallTones()
         callMediaStreamManager?.stopCallMedia()
         viewModelScope.launch {
-            repository.endCall(call.id, nextStatus)
+            repository.endCall(call.id, nextStatus, durationSeconds = elapsedSec)
         }
     }
 
     fun toggleSpeakerphone() {
         callMediaStreamManager?.toggleSpeakerphone()
+    }
+
+    fun toggleVoiceBoost() {
+        callMediaStreamManager?.toggleVoiceBoost()
     }
 
     fun toggleCameraFacing() {

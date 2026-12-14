@@ -3,6 +3,7 @@ package com.example
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,21 +39,29 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.CallMediaStreamManager
 import com.example.data.ChatRepository
+import com.example.data.GeminiAiService
 import com.example.data.InstagramApiClient
 import com.example.data.SimNetworkManager
 import com.example.data.SoundAndToneManager
 import com.example.data.WebSocketChatClient
+import com.example.data.sql.StudioDatabase
+import com.example.data.sql.StudioSqlRepository
 import com.example.data.attemptAutoSignIn
+import com.example.data.configureAppCheck
+import com.example.data.onGoogleSignInClicked
 import com.example.data.signOutUser
 import com.example.model.PublicUserProfile
 import com.example.model.UiState
 import com.example.ui.components.CallSessionOverlay
 import com.example.ui.components.SimNetworkOptimizerDialog
+import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatRoomScreen
+import com.example.ui.screens.GuestHomeScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ProfileOnboardingScreen
 import com.example.ui.theme.ChatterTheme
+import com.example.ui.viewmodel.AiAssistantViewModel
 import com.example.ui.viewmodel.ChatRoomViewModel
 import com.example.ui.viewmodel.MainViewModel
 import com.google.firebase.Firebase
@@ -69,6 +79,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         if (intent?.data != null) {
             _pendingDeepLinkUri.value = intent?.data
         }
@@ -102,6 +113,9 @@ class MainActivity : ComponentActivity() {
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_CHAT = "chat/{roomId}"
+private const val ROUTE_AI_CHAT = "ai_chat"
+private const val ROUTE_GUEST_HOME = "guest_home"
+private const val ROUTE_GUEST_AI_CHAT = "guest_ai_chat"
 
 @Composable
 fun ChatterApp(
@@ -111,15 +125,20 @@ fun ChatterApp(
 ) {
     val context = LocalContext.current
     val resolvedSimManager = simNetworkManager ?: remember(context) { SimNetworkManager(context) }
+    val geminiAiService = remember { GeminiAiService() }
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
     var isCheckingAutoSignIn by remember { mutableStateOf(Firebase.auth.currentUser == null) }
+    var isGuestMode by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
+            if (auth.currentUser != null) {
+                isGuestMode = false
+            }
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
@@ -132,6 +151,7 @@ fun ChatterApp(
                 credentialManager = credentialManager,
                 onAuthSuccess = {
                     currentUser = Firebase.auth.currentUser
+                    isGuestMode = false
                     isCheckingAutoSignIn = false
                 },
                 onUnauthenticated = {
@@ -155,9 +175,25 @@ fun ChatterApp(
                     CircularProgressIndicator()
                 }
             }
+            user == null && isGuestMode -> {
+                GuestChatterFlow(
+                    simNetworkManager = resolvedSimManager,
+                    geminiAiService = geminiAiService,
+                    credentialManager = credentialManager,
+                    onGoogleUpgradeSuccess = {
+                        currentUser = Firebase.auth.currentUser
+                        isGuestMode = false
+                    },
+                    onExitGuestMode = { isGuestMode = false },
+                )
+            }
             user == null -> {
                 AuthScreen(
-                    onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                    onAuthSuccess = {
+                        currentUser = Firebase.auth.currentUser
+                        isGuestMode = false
+                    },
+                    onGuestContinue = { isGuestMode = true },
                 )
             }
             else -> {
@@ -169,13 +205,17 @@ fun ChatterApp(
                         defaultEmail = user.email.orEmpty(),
                         defaultPhotoUrl = user.photoUrl?.toString(),
                         simNetworkManager = resolvedSimManager,
+                        geminiAiService = geminiAiService,
                         pendingDeepLinkUri = pendingDeepLinkUri,
                         onConsumeDeepLink = onConsumeDeepLink,
                         onSignOut = {
                             signOutUser(
                                 credentialManager = credentialManager,
                                 scope = scope,
-                                onSignOutComplete = { currentUser = null },
+                                onSignOutComplete = {
+                                    currentUser = null
+                                    isGuestMode = false
+                                },
                             )
                         },
                     )
@@ -186,12 +226,119 @@ fun ChatterApp(
 }
 
 @Composable
+private fun GuestChatterFlow(
+    simNetworkManager: SimNetworkManager,
+    geminiAiService: GeminiAiService,
+    credentialManager: CredentialManager,
+    onGoogleUpgradeSuccess: () -> Unit,
+    onExitGuestMode: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val navController = rememberNavController()
+    val soundAndToneManager = remember(context) { SoundAndToneManager(context) }
+    DisposableEffect(soundAndToneManager) {
+        onDispose { soundAndToneManager.release() }
+    }
+
+    val simState by simNetworkManager.state.collectAsStateWithLifecycle()
+    val themeMode by simNetworkManager.themeMode.collectAsStateWithLifecycle()
+    val tonePreferences by soundAndToneManager.preferences.collectAsStateWithLifecycle()
+    var showGuestSimOptimizer by remember { mutableStateOf(false) }
+
+    val sqlRepository = remember(context) {
+        StudioSqlRepository(StudioDatabase.getInstance(context).studioDao())
+    }
+    val aiViewModel: AiAssistantViewModel = viewModel(
+        key = "guest_ai",
+        factory = viewModelFactory {
+            initializer {
+                AiAssistantViewModel(
+                    geminiAiService = geminiAiService,
+                    sqlRepository = sqlRepository,
+                    sessionScope = "guest",
+                )
+            }
+        },
+    )
+
+    NavHost(
+        navController = navController,
+        startDestination = ROUTE_GUEST_HOME,
+    ) {
+        composable(ROUTE_GUEST_HOME) {
+            GuestHomeScreen(
+                simState = simState,
+                themeMode = themeMode,
+                tonePreferences = tonePreferences,
+                onOpenAiAssistant = { navController.navigate(ROUTE_GUEST_AI_CHAT) },
+                onTogglePreferSim = simNetworkManager::setPreferSimInternet,
+                onToggleSimDataSaver = simNetworkManager::setSimDataSaver,
+                onTestSimLatency = {
+                    scope.launch { simNetworkManager.runLatencyProbe() }
+                },
+                onRefreshSimState = simNetworkManager::refreshNetworkState,
+                onSetThemeMode = simNetworkManager::setThemeMode,
+                onSelectCallTonePreset = soundAndToneManager::setCallRingtonePreset,
+                onPickCallToneUri = soundAndToneManager::setCustomCallRingtoneUri,
+                onPreviewCallTone = soundAndToneManager::previewCallRingtone,
+                onSelectMessageTonePreset = soundAndToneManager::setMessageTonePreset,
+                onPickMessageToneUri = soundAndToneManager::setCustomMessageToneUri,
+                onPreviewMessageTone = { soundAndToneManager.playMessageTone(forcePreview = true) },
+                onToggleVibrateOnCall = soundAndToneManager::setVibrateOnCall,
+                onToggleVibrateOnMessage = soundAndToneManager::setVibrateOnMessage,
+                onToggleNotifyMessages = soundAndToneManager::setNotifyMessages,
+                onToggleNotifyGroups = soundAndToneManager::setNotifyGroups,
+                onToggleShowPreview = soundAndToneManager::setShowNotificationPreview,
+                onSelectDefaultWallpaper = soundAndToneManager::setDefaultWallpaperId,
+                onGoogleUpgradeSuccess = onGoogleUpgradeSuccess,
+                onExitGuestMode = onExitGuestMode,
+            )
+        }
+        composable(ROUTE_GUEST_AI_CHAT) {
+            AiAssistantScreen(
+                viewModel = aiViewModel,
+                isGuestSession = true,
+                simState = simState,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenSimOptimizer = { showGuestSimOptimizer = true },
+                onUpgradeFromGuest = {
+                    onGoogleSignInClicked(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = onGoogleUpgradeSuccess,
+                        onAuthError = { msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        },
+                        scope = scope,
+                    )
+                },
+            )
+        }
+    }
+
+    if (showGuestSimOptimizer) {
+        SimNetworkOptimizerDialog(
+            simState = simState,
+            onTogglePreferSim = simNetworkManager::setPreferSimInternet,
+            onToggleDataSaver = simNetworkManager::setSimDataSaver,
+            onTestLatency = {
+                scope.launch { simNetworkManager.runLatencyProbe() }
+            },
+            onRefresh = simNetworkManager::refreshNetworkState,
+            onDismiss = { showGuestSimOptimizer = false },
+        )
+    }
+}
+
+@Composable
 private fun AuthenticatedChatterFlow(
     currentUserId: String,
     defaultDisplayName: String,
     defaultEmail: String,
     defaultPhotoUrl: String?,
     simNetworkManager: SimNetworkManager,
+    geminiAiService: GeminiAiService,
     pendingDeepLinkUri: StateFlow<Uri?>,
     onConsumeDeepLink: () -> Unit,
     onSignOut: () -> Unit,
@@ -203,6 +350,9 @@ private fun AuthenticatedChatterFlow(
         ChatRepository(FirebaseFirestore.getInstance(databaseId))
     }
     val soundAndToneManager = remember(context) { SoundAndToneManager(context) }
+    val sqlRepository = remember(context) {
+        StudioSqlRepository(StudioDatabase.getInstance(context).studioDao())
+    }
     val callMediaStreamManager = remember(context, currentUserId, repository, simNetworkManager) {
         CallMediaStreamManager(
             context = context,
@@ -230,6 +380,8 @@ private fun AuthenticatedChatterFlow(
                     simNetworkManager = simNetworkManager,
                     soundAndToneManager = soundAndToneManager,
                     callMediaStreamManager = callMediaStreamManager,
+                    geminiAiService = geminiAiService,
+                    sqlRepository = sqlRepository,
                 )
             }
         },
@@ -244,6 +396,8 @@ private fun AuthenticatedChatterFlow(
     val reelsState by mainViewModel.reelsState.collectAsStateWithLifecycle()
     val callsHistoryState by mainViewModel.callsHistoryState.collectAsStateWithLifecycle()
     val activeCall by mainViewModel.activeCall.collectAsStateWithLifecycle()
+    val roomPrefsMap by mainViewModel.roomPrefsMap.collectAsStateWithLifecycle()
+    val starredMessages by mainViewModel.starredMessages.collectAsStateWithLifecycle()
     val simState by simNetworkManager.state.collectAsStateWithLifecycle()
     val themeMode by simNetworkManager.themeMode.collectAsStateWithLifecycle()
     var showChatSimOptimizer by remember { mutableStateOf(false) }
@@ -261,10 +415,15 @@ private fun AuthenticatedChatterFlow(
     val actionMessage by mainViewModel.actionMessage.collectAsStateWithLifecycle()
     val tonePreferences by mainViewModel.tonePreferences.collectAsStateWithLifecycle()
     val isSpeakerOn by mainViewModel.isSpeakerOn.collectAsStateWithLifecycle()
+    val voiceBoostEnabled by mainViewModel.voiceBoostEnabled.collectAsStateWithLifecycle()
+    val activeAudioRouteLabel by mainViewModel.activeAudioRouteLabel.collectAsStateWithLifecycle()
     val useFrontCamera by mainViewModel.useFrontCamera.collectAsStateWithLifecycle()
     val localAudioLevel by mainViewModel.localAudioLevel.collectAsStateWithLifecycle()
     val remoteAudioLevel by mainViewModel.remoteAudioLevel.collectAsStateWithLifecycle()
+    val txPacketCount by mainViewModel.txPacketCount.collectAsStateWithLifecycle()
+    val rxPacketCount by mainViewModel.rxPacketCount.collectAsStateWithLifecycle()
     val remoteVideoBitmap by mainViewModel.remoteVideoBitmap.collectAsStateWithLifecycle()
+    val callQualitySummary by mainViewModel.callQualitySummary.collectAsStateWithLifecycle()
 
     when (val state = profileState) {
         is UiState.Loading -> {
@@ -286,7 +445,7 @@ private fun AuthenticatedChatterFlow(
                     defaultPhotoUrl = defaultPhotoUrl,
                     isSaving = isSavingProfile,
                     errorMessage = actionMessage,
-                    onCompleteOnboarding = { displayName, handle, bio, status, colorHex, discoverable ->
+                    onCompleteOnboarding = { displayName, handle, bio, status, colorHex, discoverable, avatarBase64, phoneNumber, phoneVerified ->
                         mainViewModel.saveProfile(
                             displayName = displayName,
                             handle = handle,
@@ -295,6 +454,9 @@ private fun AuthenticatedChatterFlow(
                             avatarColorHex = colorHex,
                             discoverable = discoverable,
                             photoUrl = defaultPhotoUrl,
+                            avatarBase64 = avatarBase64,
+                            phoneNumber = phoneNumber,
+                            phoneVerified = phoneVerified,
                         )
                     },
                     onSignOutClick = onSignOut,
@@ -400,7 +562,7 @@ private fun AuthenticatedChatterFlow(
                             onCrossPostToStatus = { post ->
                                 mainViewModel.crossPostInstagramToStatus(profile, post)
                             },
-                            onUpdateProfile = { name, handle, bio, status, colorHex, discoverable ->
+                            onUpdateProfile = { name, handle, bio, status, colorHex, discoverable, avatarBase64, phoneNumber, phoneVerified ->
                                 mainViewModel.saveProfile(
                                     displayName = name,
                                     handle = handle,
@@ -409,6 +571,9 @@ private fun AuthenticatedChatterFlow(
                                     avatarColorHex = colorHex,
                                     discoverable = discoverable,
                                     photoUrl = profile.photoUrl,
+                                    avatarBase64 = avatarBase64,
+                                    phoneNumber = phoneNumber,
+                                    phoneVerified = phoneVerified,
                                 )
                             },
                             onSignOutClick = onSignOut,
@@ -443,6 +608,93 @@ private fun AuthenticatedChatterFlow(
                             onPreviewMessageTone = { soundAndToneManager.playMessageTone(forcePreview = true) },
                             onToggleVibrateOnCall = soundAndToneManager::setVibrateOnCall,
                             onToggleVibrateOnMessage = soundAndToneManager::setVibrateOnMessage,
+                            onToggleNotifyMessages = soundAndToneManager::setNotifyMessages,
+                            onToggleNotifyGroups = soundAndToneManager::setNotifyGroups,
+                            onToggleShowNotificationPreview = soundAndToneManager::setShowNotificationPreview,
+                            onSelectDefaultWallpaper = mainViewModel::setDefaultWallpaper,
+                            onOpenAiAssistant = { navController.navigate(ROUTE_AI_CHAT) },
+                            onSuggestReelCaption = mainViewModel::suggestReelCaption,
+                            roomPrefsMap = roomPrefsMap,
+                            starredMessages = starredMessages,
+                            onCreateGroupOrChannel = { title, desc, visibility, wsUrl, memberUids, avatarBase64 ->
+                                mainViewModel.createChannel(
+                                    title = title,
+                                    description = desc,
+                                    visibility = visibility,
+                                    wsEndpoint = wsUrl,
+                                    memberUids = memberUids,
+                                    avatarBase64 = avatarBase64,
+                                ) { roomId ->
+                                    navController.navigate("chat/$roomId")
+                                }
+                            },
+                            onEncodeProfileAvatar = { uri, onEncoded ->
+                                mainViewModel.encodeProfileAvatar(context, uri, onEncoded)
+                            },
+                            onEncodeGroupAvatar = { uri, onEncoded ->
+                                mainViewModel.encodeProfileAvatar(context, uri, onEncoded)
+                            },
+                            onVerifyPhone = { phone -> mainViewModel.verifyPhoneNumber(phone) },
+                            onUpdatePrivacySettings = { discoverable, showOnline, readReceipts ->
+                                mainViewModel.updatePrivacySettings(
+                                    currentProfile = profile,
+                                    discoverable = discoverable,
+                                    showOnlineStatus = showOnline,
+                                    readReceiptsEnabled = readReceipts,
+                                )
+                            },
+                            onToggleBlockUser = mainViewModel::toggleBlockUser,
+                            onToggleRoomPinned = mainViewModel::toggleRoomPinned,
+                            onToggleRoomMuted = mainViewModel::toggleRoomMuted,
+                            onToggleRoomArchived = mainViewModel::toggleRoomArchived,
+                            onMarkRoomRead = mainViewModel::markRoomRead,
+                            onRemoveStarredMessage = mainViewModel::removeStarredMessage,
+                            onStartRoomCall = { room, callType ->
+                                mainViewModel.startCallInRoom(profile, room, callType)
+                            },
+                            chatRoomViewModelProvider = { roomId ->
+                                viewModel(
+                                    key = "${currentUserId}_$roomId",
+                                    factory = viewModelFactory {
+                                        initializer {
+                                            ChatRoomViewModel(
+                                                repository = repository,
+                                                webSocketClient = WebSocketChatClient {
+                                                    simNetworkManager.preferredSocketFactory()
+                                                },
+                                                currentUserId = currentUserId,
+                                                roomId = roomId,
+                                                simNetworkManager = simNetworkManager,
+                                                soundAndToneManager = soundAndToneManager,
+                                                geminiAiService = geminiAiService,
+                                                sqlRepository = sqlRepository,
+                                            )
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                    }
+
+                    composable(ROUTE_AI_CHAT) {
+                        val aiViewModel: AiAssistantViewModel = viewModel(
+                            key = "${currentUserId}_ai",
+                            factory = viewModelFactory {
+                                initializer {
+                                    AiAssistantViewModel(
+                                        geminiAiService = geminiAiService,
+                                        sqlRepository = sqlRepository,
+                                        sessionScope = currentUserId,
+                                    )
+                                }
+                            },
+                        )
+                        AiAssistantScreen(
+                            viewModel = aiViewModel,
+                            isGuestSession = false,
+                            simState = simState,
+                            onNavigateBack = { navController.popBackStack() },
+                            onOpenSimOptimizer = { showChatSimOptimizer = true },
                         )
                     }
 
@@ -464,6 +716,8 @@ private fun AuthenticatedChatterFlow(
                                         roomId = roomId,
                                         simNetworkManager = simNetworkManager,
                                         soundAndToneManager = soundAndToneManager,
+                                        geminiAiService = geminiAiService,
+                                        sqlRepository = sqlRepository,
                                     )
                                 }
                             },
@@ -500,15 +754,21 @@ private fun AuthenticatedChatterFlow(
                         call = call,
                         currentUserId = currentUserId,
                         isSpeakerOn = isSpeakerOn,
+                        voiceBoostEnabled = voiceBoostEnabled,
+                        activeAudioRouteLabel = activeAudioRouteLabel,
                         useFrontCamera = useFrontCamera,
                         localAudioLevel = localAudioLevel,
                         remoteAudioLevel = remoteAudioLevel,
+                        txPacketCount = txPacketCount,
+                        rxPacketCount = rxPacketCount,
                         remoteVideoBitmap = remoteVideoBitmap,
+                        callQualityLabel = callQualitySummary,
                         onAnswer = { mainViewModel.answerCall(call) },
                         onEndOrDecline = { mainViewModel.endCall(call) },
                         onToggleVideo = { mainViewModel.toggleCallVideo(call) },
                         onToggleMute = { mainViewModel.toggleCallMute(call) },
                         onToggleSpeakerphone = mainViewModel::toggleSpeakerphone,
+                        onToggleVoiceBoost = mainViewModel::toggleVoiceBoost,
                         onToggleCameraFacing = mainViewModel::toggleCameraFacing,
                         onCameraFrame = mainViewModel::onLocalCameraFrame,
                         onMicPermissionGranted = mainViewModel::onCallMicPermissionGranted,

@@ -3,20 +3,46 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isRoomAdmin(roomData) {
+      return request.auth.uid == roomData.ownerId ||
+             request.auth.uid in roomData.get('adminUids', []);
+    }
+
+    function canSendToRoom(roomData) {
+      return request.resource.data.memberUids == roomData.memberUids &&
+             (!roomData.get('adminsOnly', false) || isRoomAdmin(roomData));
+    }
+
     match /users/{userId} {
       allow read, delete: if request.auth != null && request.auth.uid == userId;
 
       allow create: if request.auth != null && request.auth.uid == userId &&
                        request.resource.data.userId == request.auth.uid &&
-                       request.resource.data.keys().hasOnly(['userId', 'displayName', 'handle', 'email', 'bio', 'status', 'avatarColorHex', 'photoUrl', 'discoverable', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly([
+                         'userId', 'displayName', 'handle', 'email', 'phoneNumber', 'phoneVerified',
+                         'bio', 'status', 'avatarColorHex', 'photoUrl', 'avatarBase64',
+                         'discoverable', 'showOnlineStatus', 'readReceiptsEnabled', 'blockedUids',
+                         'onboardingCompleted', 'createdAt', 'updatedAt'
+                       ]) &&
                        request.resource.data.handle.matches('^[a-z0-9_]{3,24}$') &&
+                       request.resource.data.status in ['Online', 'Focus', 'Away', 'Offline'] &&
+                       (!('avatarBase64' in request.resource.data) || request.resource.data.avatarBase64 == null || request.resource.data.avatarBase64.size() <= 180000) &&
+                       (!('blockedUids' in request.resource.data) || (request.resource.data.blockedUids is list && request.resource.data.blockedUids.size() <= 200)) &&
                        request.resource.data.updatedAt <= request.time;
 
       allow update: if request.auth != null && request.auth.uid == userId &&
                        request.resource.data.createdAt == resource.data.createdAt &&
                        request.resource.data.updatedAt <= request.time &&
-                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'handle', 'bio', 'status', 'avatarColorHex', 'photoUrl', 'discoverable', 'onboardingCompleted', 'updatedAt']) &&
-                       request.resource.data.handle.matches('^[a-z0-9_]{3,24}$');
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'displayName', 'handle', 'phoneNumber', 'phoneVerified',
+                         'bio', 'status', 'avatarColorHex', 'photoUrl', 'avatarBase64',
+                         'discoverable', 'showOnlineStatus', 'readReceiptsEnabled', 'blockedUids',
+                         'onboardingCompleted', 'updatedAt'
+                       ]) &&
+                       request.resource.data.handle.matches('^[a-z0-9_]{3,24}$') &&
+                       request.resource.data.status in ['Online', 'Focus', 'Away', 'Offline'] &&
+                       (!('avatarBase64' in request.resource.data) || request.resource.data.avatarBase64 == null || request.resource.data.avatarBase64.size() <= 180000) &&
+                       (!('blockedUids' in request.resource.data) || (request.resource.data.blockedUids is list && request.resource.data.blockedUids.size() <= 200));
 
       match /contacts/{contactId} {
         allow read, delete: if request.auth != null && request.auth.uid == userId;
@@ -29,7 +55,15 @@ service cloud.firestore {
 
     match /user_profiles/{userId} {
       allow read: if request.auth != null && (resource.data.discoverable == true || resource.data.userId == request.auth.uid);
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow write: if request.auth != null && request.auth.uid == userId &&
+                      (request.resource == null || (
+                        request.resource.data.userId == request.auth.uid &&
+                        !('email' in request.resource.data) &&
+                        !('phoneNumber' in request.resource.data) &&
+                        !('blockedUids' in request.resource.data) &&
+                        (!('status' in request.resource.data) || request.resource.data.status in ['Online', 'Focus', 'Away', 'Offline']) &&
+                        (!('avatarBase64' in request.resource.data) || request.resource.data.avatarBase64 == null || request.resource.data.avatarBase64.size() <= 180000)
+                      ));
     }
 
     match /rooms/{roomId} {
@@ -37,15 +71,31 @@ service cloud.firestore {
       allow delete: if request.auth != null && request.auth.uid == resource.data.ownerId;
       allow create: if request.auth != null &&
                        request.resource.data.ownerId == request.auth.uid &&
-                       request.auth.uid in request.resource.data.memberUids;
+                       request.auth.uid in request.resource.data.memberUids &&
+                       (!('adminUids' in request.resource.data) || request.auth.uid in request.resource.data.adminUids) &&
+                       (!('avatarBase64' in request.resource.data) || request.resource.data.avatarBase64 == null || request.resource.data.avatarBase64.size() <= 180000);
+
       allow update: if request.auth != null &&
-                       request.resource.data.ownerId == resource.data.ownerId && (
-                         request.auth.uid == resource.data.ownerId ||
+                       request.resource.data.ownerId == resource.data.ownerId &&
+                       resource.data.ownerId in request.resource.data.memberUids &&
+                       (!('avatarBase64' in request.resource.data) || request.resource.data.avatarBase64 == null || request.resource.data.avatarBase64.size() <= 180000) && (
+                         isRoomAdmin(resource.data) ||
                          (resource.data.visibility == 'public' &&
+                          !(request.auth.uid in resource.data.memberUids) &&
                           request.auth.uid in request.resource.data.memberUids &&
-                          request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1) ||
+                          request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1 &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt'])) ||
                          (request.auth.uid in resource.data.memberUids &&
-                          request.resource.data.memberUids.size() <= resource.data.memberUids.size())
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                            'lastMessageText', 'lastMessageSenderName', 'lastMessageSenderId', 'lastMessageAt',
+                            'messageCount', 'pinnedMessageId', 'pinnedMessagePreview', 'pinnedByName', 'updatedAt'
+                          ])) ||
+                         (request.auth.uid in resource.data.memberUids &&
+                          request.auth.uid != resource.data.ownerId &&
+                          !(request.auth.uid in request.resource.data.memberUids) &&
+                          request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1 &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'adminUids', 'updatedAt']) &&
+                          request.resource.data.get('adminUids', []).size() <= resource.data.get('adminUids', []).size())
                        );
 
       match /messages/{messageId} {
@@ -59,7 +109,10 @@ service cloud.firestore {
                          (request.resource.data.messageType != 'image' || request.resource.data.imageBase64.size() >= 1) &&
                          (request.resource.data.messageType != 'audio' || request.resource.data.audioDurationMs >= 1) &&
                          (request.resource.data.messageType != 'video' || request.resource.data.videoDurationMs >= 1) &&
-                         request.resource.data.memberUids == get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+                         (request.resource.data.messageType != 'document' || (request.resource.data.documentName is string && request.resource.data.documentName.size() >= 1 && request.resource.data.documentBase64 is string && request.resource.data.documentBase64.size() >= 1 && request.resource.data.documentBase64.size() <= 500000)) &&
+                         (request.resource.data.messageType != 'location' || (request.resource.data.locationLat is number && request.resource.data.locationLng is number)) &&
+                         (request.resource.data.messageType != 'contact' || (request.resource.data.contactName is string && request.resource.data.contactName.size() >= 1)) &&
+                         canSendToRoom(get(/databases/$(database)/documents/rooms/$(roomId)).data);
 
         allow update: if request.auth != null &&
                          request.auth.uid in resource.data.memberUids && (
@@ -67,13 +120,16 @@ service cloud.firestore {
                             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'edited', 'updatedAt'])) ||
                            (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'updatedAt']) &&
                             request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([request.auth.uid]) &&
-                            (!(request.auth.uid in request.resource.data.reactions) || request.resource.data.reactions[request.auth.uid] in ['👍', '❤️', '😂', '😮', '🔥', '🎉'])) ||
+                            (!(request.auth.uid in request.resource.data.reactions) || request.resource.data.reactions[request.auth.uid] in ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'])) ||
                            (resource.data.messageType == 'poll' &&
                             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pollVotes', 'updatedAt']) &&
                             request.resource.data.pollVotes.diff(resource.data.get('pollVotes', {})).affectedKeys().hasOnly([request.auth.uid]) &&
                             (!(request.auth.uid in request.resource.data.pollVotes) ||
                              (request.resource.data.pollVotes[request.auth.uid] >= 0 &&
-                              request.resource.data.pollVotes[request.auth.uid] < resource.data.pollOptions.size())))
+                              request.resource.data.pollVotes[request.auth.uid] < resource.data.pollOptions.size()))) ||
+                           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']) &&
+                            request.resource.data.readBy.diff(resource.data.get('readBy', {})).affectedKeys().hasOnly([request.auth.uid]) &&
+                            request.resource.data.readBy[request.auth.uid] == true)
                          );
       }
 
@@ -118,6 +174,7 @@ service cloud.firestore {
                        request.resource.data.participantUids.size() == 2;
       allow update: if request.auth != null &&
                        request.auth.uid in resource.data.participantUids &&
+                       (!('durationSeconds' in request.resource.data) || (request.resource.data.durationSeconds is int && request.resource.data.durationSeconds >= 0)) &&
                        (request.resource.data.status == 'ended' ||
                         (request.auth.uid == resource.data.calleeId && resource.data.status == 'ringing') ||
                         request.resource.data.status == resource.data.status);

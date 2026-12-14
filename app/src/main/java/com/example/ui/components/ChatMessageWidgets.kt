@@ -370,3 +370,81 @@ fun QuickEmojiReactionPicker(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun EmojiPickerPanel(
+    onSelectEmoji: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val emojis = remember {
+        listOf(
+            "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣",
+            "😊", "😇", "🥰", "😍", "🤩", "😘", "😋", "😎",
+            "🤔", "🤨", "😐", "😴", "🥳", "🥺", "😢", "😭",
+            "👍", "👎", "👏", "🙌", "🤝", "🙏", "💪", "✌️",
+            "❤️", "🧡", "💛", "💚", "💙", "💜", "🔥", "✨",
+            "🎉", "🎊", "🚀", "⭐", "💯", "📌", "📎", "📷",
+            "🎬", "🎵", "📞", "💬", "✅", "⚡", "🌍", "☕",
+        )
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        tonalElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("emoji_picker_panel"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Tap an emoji to insert",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close emoji picker",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                emojis.forEach { emoji ->
+                    Surface(
+                        onClick = { onSelectEmoji(emoji) },
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("emoji_key_$emoji"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(text = emoji, fontSize = 18.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

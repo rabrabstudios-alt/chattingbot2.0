@@ -88,10 +88,16 @@ class ChatRepository(
         avatarColorHex: String,
         discoverable: Boolean,
         photoUrl: String? = null,
+        avatarBase64: String? = null,
+        phoneNumber: String? = null,
+        phoneVerified: Boolean? = null,
+        showOnlineStatus: Boolean? = null,
+        readReceiptsEnabled: Boolean? = null,
     ): Result<Unit> {
         val cleanName = displayName.trim()
         val cleanHandle = handle.trim().lowercase().replace(Regex("[^a-z0-9_]"), "")
         val cleanBio = bio.trim()
+        val cleanPhone = phoneNumber?.let { ContactIntentHelper.sanitizePhoneNumber(it).take(32) }
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
@@ -100,6 +106,9 @@ class ChatRepository(
             require(cleanHandle.length in 3..24) { "Handle must be 3 to 24 lowercase letters, numbers, or underscores." }
             require(cleanBio.length <= 160) { "Bio must be 160 characters or fewer." }
             require(Regex("^#[0-9a-fA-F]{6}$").matches(avatarColorHex)) { "Invalid avatar color." }
+            if (!avatarBase64.isNullOrBlank()) {
+                require(avatarBase64.length <= 180_000) { "Profile picture is too large." }
+            }
 
             val privateRef = db.collection("users").document(uid)
             val publicRef = db.collection("user_profiles").document(uid)
@@ -107,6 +116,9 @@ class ChatRepository(
 
             val existingPrivate = privateRef.get().await()
             val existingPublic = publicRef.get().await()
+            val existingShowOnline = existingPrivate.getBoolean("showOnlineStatus") ?: true
+            val effectiveShowOnline = showOnlineStatus ?: existingShowOnline
+            val publicStatus = if (effectiveShowOnline) status.label else AvailabilityStatus.OFFLINE.label
 
             val batch = db.batch()
             if (existingPrivate.exists()) {
@@ -123,6 +135,21 @@ class ChatRepository(
                 if (!photoUrl.isNullOrBlank()) {
                     updates["photoUrl"] = photoUrl.take(500)
                 }
+                if (avatarBase64 != null) {
+                    updates["avatarBase64"] = if (avatarBase64.isBlank()) FieldValue.delete() else avatarBase64
+                }
+                if (cleanPhone != null) {
+                    updates["phoneNumber"] = cleanPhone
+                }
+                if (phoneVerified != null) {
+                    updates["phoneVerified"] = phoneVerified
+                }
+                if (showOnlineStatus != null) {
+                    updates["showOnlineStatus"] = showOnlineStatus
+                }
+                if (readReceiptsEnabled != null) {
+                    updates["readReceiptsEnabled"] = readReceiptsEnabled
+                }
                 batch.update(privateRef, updates)
             } else {
                 val createMap = mutableMapOf<String, Any?>(
@@ -130,11 +157,17 @@ class ChatRepository(
                     "displayName" to cleanName,
                     "handle" to cleanHandle,
                     "email" to email,
+                    "phoneNumber" to (cleanPhone ?: ""),
+                    "phoneVerified" to (phoneVerified ?: false),
                     "bio" to cleanBio,
                     "status" to status.label,
                     "avatarColorHex" to avatarColorHex,
                     "photoUrl" to photoUrl?.takeIf { it.isNotBlank() }?.take(500),
+                    "avatarBase64" to avatarBase64?.takeIf { it.isNotBlank() },
                     "discoverable" to discoverable,
+                    "showOnlineStatus" to (showOnlineStatus ?: true),
+                    "readReceiptsEnabled" to (readReceiptsEnabled ?: true),
+                    "blockedUids" to emptyList<String>(),
                     "onboardingCompleted" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
@@ -147,13 +180,16 @@ class ChatRepository(
                     "displayName" to cleanName,
                     "handle" to cleanHandle,
                     "bio" to cleanBio,
-                    "status" to status.label,
+                    "status" to publicStatus,
                     "avatarColorHex" to avatarColorHex,
                     "discoverable" to discoverable,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 if (!photoUrl.isNullOrBlank()) {
                     publicUpdates["photoUrl"] = photoUrl.take(500)
+                }
+                if (avatarBase64 != null) {
+                    publicUpdates["avatarBase64"] = if (avatarBase64.isBlank()) FieldValue.delete() else avatarBase64
                 }
                 batch.update(publicRef, publicUpdates)
             } else {
@@ -162,9 +198,10 @@ class ChatRepository(
                     "displayName" to cleanName,
                     "handle" to cleanHandle,
                     "bio" to cleanBio,
-                    "status" to status.label,
+                    "status" to publicStatus,
                     "avatarColorHex" to avatarColorHex,
                     "photoUrl" to photoUrl?.takeIf { it.isNotBlank() }?.take(500),
+                    "avatarBase64" to avatarBase64?.takeIf { it.isNotBlank() },
                     "discoverable" to discoverable,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ).filterValues { it != null }
@@ -177,6 +214,94 @@ class ChatRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePrivacySettings(
+        currentProfile: UserProfile,
+        discoverable: Boolean,
+        showOnlineStatus: Boolean,
+        readReceiptsEnabled: Boolean,
+    ): Result<Unit> {
+        var docPath = "users/${currentProfile.userId}"
+        return try {
+            val uid = requireUserId()
+            val privateRef = db.collection("users").document(uid)
+            val publicRef = db.collection("user_profiles").document(uid)
+            docPath = privateRef.path
+            val publicStatus = if (showOnlineStatus) currentProfile.status else AvailabilityStatus.OFFLINE.label
+            val batch = db.batch()
+            batch.update(
+                privateRef,
+                mapOf(
+                    "discoverable" to discoverable,
+                    "showOnlineStatus" to showOnlineStatus,
+                    "readReceiptsEnabled" to readReceiptsEnabled,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            )
+            batch.update(
+                publicRef,
+                mapOf(
+                    "discoverable" to discoverable,
+                    "status" to publicStatus,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleBlockUser(targetUid: String, block: Boolean): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            require(targetUid.isNotBlank() && targetUid != uid) { "Invalid user to block." }
+            val privateRef = db.collection("users").document(uid)
+            docPath = privateRef.path
+            val op = if (block) FieldValue.arrayUnion(targetUid) else FieldValue.arrayRemove(targetUid)
+            privateRef.update(
+                mapOf(
+                    "blockedUids" to op,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePhoneVerification(phoneNumber: String, verified: Boolean): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val cleanPhone = ContactIntentHelper.sanitizePhoneNumber(phoneNumber).take(32)
+            require(cleanPhone.length >= 6) { "Enter a valid phone number." }
+            val privateRef = db.collection("users").document(uid)
+            docPath = privateRef.path
+            privateRef.update(
+                mapOf(
+                    "phoneNumber" to cleanPhone,
+                    "phoneVerified" to verified,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -232,6 +357,8 @@ class ChatRepository(
         description: String,
         visibility: String,
         wsEndpoint: String?,
+        initialMemberUids: List<String> = emptyList(),
+        avatarBase64: String? = null,
     ): Result<String> {
         val cleanTitle = title.trim()
         val cleanDesc = description.trim()
@@ -247,6 +374,10 @@ class ChatRepository(
                     "WebSocket URL must start with ws:// or wss:// and be <= 250 characters."
                 }
             }
+            if (!avatarBase64.isNullOrBlank()) {
+                require(avatarBase64.length <= 180_000) { "Group icon is too large." }
+            }
+            val memberUids = (listOf(uid) + initialMemberUids.filter { it.isNotBlank() }).distinct().take(100)
 
             val docRef = db.collection("rooms").document()
             docPath = docRef.path
@@ -256,10 +387,15 @@ class ChatRepository(
                 "roomType" to "channel",
                 "visibility" to visibility,
                 "ownerId" to uid,
-                "memberUids" to listOf(uid),
+                "memberUids" to memberUids,
+                "adminUids" to listOf(uid),
+                "adminsOnly" to false,
+                "avatarBase64" to avatarBase64?.takeIf { it.isNotBlank() },
                 "wsEndpoint" to cleanWs,
                 "lastMessageText" to "",
                 "lastMessageSenderName" to "",
+                "lastMessageSenderId" to "",
+                "messageCount" to 0,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             ).filterValues { it != null }
@@ -299,8 +435,12 @@ class ChatRepository(
                     "visibility" to "private",
                     "ownerId" to uid,
                     "memberUids" to sorted,
+                    "adminUids" to listOf(uid),
+                    "adminsOnly" to false,
                     "lastMessageText" to "",
                     "lastMessageSenderName" to "",
+                    "lastMessageSenderId" to "",
+                    "messageCount" to 0,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -311,6 +451,111 @@ class ChatRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addMembersToRoom(roomId: String, newUids: List<String>): Result<Unit> {
+        val docPath = "rooms/$roomId"
+        return try {
+            requireUserId()
+            val cleanUids = newUids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (cleanUids.isEmpty()) return Result.success(Unit)
+            db.collection("rooms").document(roomId)
+                .update(
+                    mapOf(
+                        "memberUids" to FieldValue.arrayUnion(*cleanUids.toTypedArray()),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateGroupInfo(
+        roomId: String,
+        title: String,
+        description: String,
+        adminsOnly: Boolean,
+        avatarBase64: String? = null,
+    ): Result<Unit> {
+        val docPath = "rooms/$roomId"
+        val cleanTitle = title.trim()
+        val cleanDesc = description.trim()
+        return try {
+            requireUserId()
+            require(cleanTitle.length in 1..60) { "Group name must be 1 to 60 characters." }
+            require(cleanDesc.length <= 160) { "Description must be 160 characters or fewer." }
+            if (!avatarBase64.isNullOrBlank()) {
+                require(avatarBase64.length <= 180_000) { "Group icon is too large." }
+            }
+            val updates = mutableMapOf<String, Any>(
+                "title" to cleanTitle,
+                "description" to cleanDesc,
+                "adminsOnly" to adminsOnly,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (avatarBase64 != null) {
+                updates["avatarBase64"] = if (avatarBase64.isBlank()) FieldValue.delete() else avatarBase64
+            }
+            db.collection("rooms").document(roomId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeMemberFromRoom(roomId: String, targetUid: String): Result<Unit> {
+        val docPath = "rooms/$roomId"
+        return try {
+            requireUserId()
+            require(targetUid.isNotBlank()) { "Invalid member." }
+            db.collection("rooms").document(roomId)
+                .update(
+                    mapOf(
+                        "memberUids" to FieldValue.arrayRemove(targetUid),
+                        "adminUids" to FieldValue.arrayRemove(targetUid),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleGroupAdmin(roomId: String, targetUid: String, makeAdmin: Boolean): Result<Unit> {
+        val docPath = "rooms/$roomId"
+        return try {
+            requireUserId()
+            require(targetUid.isNotBlank()) { "Invalid member." }
+            val op = if (makeAdmin) FieldValue.arrayUnion(targetUid) else FieldValue.arrayRemove(targetUid)
+            db.collection("rooms").document(roomId)
+                .update(
+                    mapOf(
+                        "adminUids" to op,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -344,6 +589,7 @@ class ChatRepository(
                 .update(
                     mapOf(
                         "memberUids" to FieldValue.arrayRemove(uid),
+                        "adminUids" to FieldValue.arrayRemove(uid),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 )
@@ -481,6 +727,16 @@ class ChatRepository(
         videoBase64: String? = null,
         videoThumbBase64: String? = null,
         videoDurationMs: Long? = null,
+        documentBase64: String? = null,
+        documentName: String? = null,
+        documentMimeType: String? = null,
+        documentSizeBytes: Long? = null,
+        locationLat: Double? = null,
+        locationLng: Double? = null,
+        locationLabel: String? = null,
+        contactName: String? = null,
+        contactPhone: String? = null,
+        forwarded: Boolean = false,
         replyToId: String? = null,
         replyToSenderName: String? = null,
         replyToPreview: String? = null,
@@ -490,11 +746,14 @@ class ChatRepository(
         val isPhoto = !imageBase64.isNullOrBlank()
         val isAudio = !audioBase64.isNullOrBlank()
         val isVideo = !videoBase64.isNullOrBlank()
+        val isDocument = !documentBase64.isNullOrBlank() && !documentName.isNullOrBlank()
+        val isLocation = locationLat != null && locationLng != null
+        val isContact = !contactName.isNullOrBlank()
         var docPath = "rooms/${room.id}/messages"
         return try {
             val uid = requireUserId()
-            val mediaKinds = listOf(isPhoto, isAudio, isVideo).count { it }
-            require(mediaKinds <= 1) { "Attach only one photo, voice note, or video per message." }
+            val mediaKinds = listOf(isPhoto, isAudio, isVideo, isDocument, isLocation, isContact).count { it }
+            require(mediaKinds <= 1) { "Attach only one photo, voice note, video, document, location, or contact per message." }
             when {
                 isPhoto -> {
                     require(cleanText.length <= 2000) { "Caption must be 2000 characters or fewer." }
@@ -515,6 +774,17 @@ class ChatRepository(
                         require(videoThumbBase64.length <= 150_000) { "Video thumbnail exceeds size limit." }
                     }
                 }
+                isDocument -> {
+                    require(cleanText.length <= 2000) { "Caption must be 2000 characters or fewer." }
+                    require(documentName!!.trim().length in 1..120) { "Document name invalid." }
+                    require(documentBase64!!.length in 1..500_000) { "Document attachment exceeds size limit." }
+                }
+                isLocation -> {
+                    require(cleanText.length <= 2000) { "Caption must be 2000 characters or fewer." }
+                }
+                isContact -> {
+                    require(contactName!!.trim().length in 1..80) { "Contact name must be 1 to 80 characters." }
+                }
                 else -> {
                     require(cleanText.length in 1..2000) { "Message must be 1 to 2000 characters." }
                 }
@@ -530,6 +800,9 @@ class ChatRepository(
                 isPhoto -> "image"
                 isAudio -> "audio"
                 isVideo -> "video"
+                isDocument -> "document"
+                isLocation -> "location"
+                isContact -> "contact"
                 else -> "text"
             }
 
@@ -559,6 +832,17 @@ class ChatRepository(
                 "videoBase64" to videoBase64?.takeIf { it.isNotBlank() },
                 "videoThumbBase64" to videoThumbBase64?.takeIf { isVideo && it.isNotBlank() },
                 "videoDurationMs" to videoDurationMs?.takeIf { isVideo && it > 0L },
+                "documentBase64" to documentBase64?.takeIf { isDocument },
+                "documentName" to documentName?.trim()?.take(120)?.takeIf { isDocument },
+                "documentMimeType" to documentMimeType?.trim()?.take(120)?.takeIf { isDocument },
+                "documentSizeBytes" to documentSizeBytes?.takeIf { isDocument && it > 0L },
+                "locationLat" to locationLat?.takeIf { isLocation },
+                "locationLng" to locationLng?.takeIf { isLocation },
+                "locationLabel" to locationLabel?.trim()?.take(120)?.takeIf { isLocation && it.isNotEmpty() },
+                "contactName" to contactName?.trim()?.take(80)?.takeIf { isContact && it.isNotEmpty() },
+                "contactPhone" to contactPhone?.trim()?.take(40)?.takeIf { isContact && it.isNotEmpty() },
+                "forwarded" to forwarded,
+                "readBy" to mapOf(uid to true),
                 "replyToId" to cleanReplyId,
                 "replyToSenderName" to cleanReplySender,
                 "replyToPreview" to cleanReplyPreview,
@@ -577,12 +861,17 @@ class ChatRepository(
                 isAudio -> "Voice note (${VoiceNoteAudioManager.formatDuration(audioDurationMs ?: 0L)})"
                 isVideo && cleanText.isNotBlank() -> "Video (${VoiceNoteAudioManager.formatDuration(videoDurationMs ?: 0L)}): $cleanText"
                 isVideo -> "Video clip (${VoiceNoteAudioManager.formatDuration(videoDurationMs ?: 0L)})"
+                isDocument -> "Document: ${documentName?.take(80)}"
+                isLocation -> "Location: ${locationLabel?.take(80) ?: "Shared Pin"}"
+                isContact -> "Contact: ${contactName?.take(60)}"
                 else -> cleanText
             }
             val roomUpdate = mapOf(
                 "lastMessageText" to previewText.take(300),
                 "lastMessageSenderName" to sender.displayName.take(50),
+                "lastMessageSenderId" to uid,
                 "lastMessageAt" to FieldValue.serverTimestamp(),
+                "messageCount" to FieldValue.increment(1L),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             val batch = db.batch()
@@ -594,6 +883,64 @@ class ChatRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun forwardMessage(
+        targetRoom: ChatRoom,
+        sender: UserProfile,
+        source: ChatMessage,
+    ): Result<Unit> {
+        return if (source.messageType == "poll" && source.pollOptions.isNotEmpty()) {
+            sendPoll(
+                room = targetRoom,
+                sender = sender,
+                question = source.pollQuestion ?: source.text,
+                options = source.pollOptions,
+            )
+        } else {
+            sendMessage(
+                room = targetRoom,
+                sender = sender,
+                text = source.text,
+                imageBase64 = source.imageBase64,
+                audioBase64 = source.audioBase64,
+                audioDurationMs = source.audioDurationMs,
+                videoBase64 = source.videoBase64,
+                videoThumbBase64 = source.videoThumbBase64,
+                videoDurationMs = source.videoDurationMs,
+                documentBase64 = source.documentBase64,
+                documentName = source.documentName,
+                documentMimeType = source.documentMimeType,
+                documentSizeBytes = source.documentSizeBytes,
+                locationLat = source.locationLat,
+                locationLng = source.locationLng,
+                locationLabel = source.locationLabel,
+                contactName = source.contactName,
+                contactPhone = source.contactPhone,
+                forwarded = true,
+            )
+        }
+    }
+
+    suspend fun markMessagesAsRead(roomId: String, messageIds: List<String>): Result<Unit> {
+        val cleanIds = messageIds.filter { it.isNotBlank() }.distinct().take(25)
+        if (cleanIds.isEmpty()) return Result.success(Unit)
+        val basePath = "rooms/$roomId/messages"
+        return try {
+            val uid = requireUserId()
+            val batch = db.batch()
+            cleanIds.forEach { msgId ->
+                val ref = db.collection("rooms").document(roomId).collection("messages").document(msgId)
+                batch.update(ref, FieldPath.of("readBy", uid), true)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, basePath)
             Result.failure(e)
         }
     }
@@ -655,6 +1002,7 @@ class ChatRepository(
                 "pollQuestion" to cleanQuestion,
                 "pollOptions" to cleanOptions,
                 "pollVotes" to emptyMap<String, Int>(),
+                "readBy" to mapOf(uid to true),
                 "reactions" to emptyMap<String, String>(),
                 "transport" to "cloud",
                 "edited" to false,
@@ -666,7 +1014,9 @@ class ChatRepository(
             val roomUpdate = mapOf(
                 "lastMessageText" to "Poll: $cleanQuestion".take(300),
                 "lastMessageSenderName" to sender.displayName.take(50),
+                "lastMessageSenderId" to uid,
                 "lastMessageAt" to FieldValue.serverTimestamp(),
+                "messageCount" to FieldValue.increment(1L),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             val batch = db.batch()
@@ -1263,7 +1613,11 @@ class ChatRepository(
         }
     }
 
-    suspend fun endCall(callId: String, status: String = "ended"): Result<Unit> {
+    suspend fun endCall(
+        callId: String,
+        status: String = "ended",
+        durationSeconds: Long = 0L,
+    ): Result<Unit> {
         val docPath = "calls/$callId"
         return try {
             requireUserId()
@@ -1272,6 +1626,7 @@ class ChatRepository(
                 .update(
                     mapOf(
                         "status" to status,
+                        "durationSeconds" to durationSeconds.coerceAtLeast(0L),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 )
@@ -1434,6 +1789,6 @@ class ChatRepository(
     }
 
     companion object {
-        val ALLOWED_REACTIONS = listOf("👍", "❤️", "😂", "😮", "🔥", "🎉")
+        val ALLOWED_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉")
     }
 }
